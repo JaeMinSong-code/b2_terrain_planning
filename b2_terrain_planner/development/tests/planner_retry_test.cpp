@@ -1,9 +1,9 @@
 /**
  * @file planner_retry_test.cpp
  * @brief 지연·실패를 주입해 비동기 재계획과 성공해 보존 및 발행 차단을 검증한다.
- * @version 0.0.29
+ * @version 0.0.30
+ * @update 2026-11-16: 양방향 시계 차이·수신 만료·중복 입력·원본 계획 ID 보존을 검증함.
  * @update 2026-11-10: 발행용 스윙 p/v/a 평가와 stance의 영 미분값을 검증함.
- * @update 2026-11-09: 착지 대기 solve 연속 실패 시 감속 유지 계획 fallback 발행을 검증함.
  */
 #define B2_TERRAIN_PLANNER_NO_MAIN
 #include "../../src/terrain_planner_node.cpp"
@@ -543,7 +543,93 @@ struct TerrainPlannerRetryTest {
     Check(fresh_state, "experiment failure did not replan from latest state");
   }
 
+  static void CheckReceiveTime() {
+    for (double offset : {-18.0, 18.0}) {
+      rclcpp::NodeOptions options;
+      options.parameter_overrides({rclcpp::Parameter("use_receive_time", true),
+                                   rclcpp::Parameter("command_topic", "/test/command"),
+                                   rclcpp::Parameter("require_map", false),
+                                   rclcpp::Parameter("solver_diagnostic_directory", "")});
+      TerrainPlannerNode node(options);
+      node.timer_->cancel();
+      const auto source_now = node.now() + rclcpp::Duration::from_seconds(offset);
+      geometry_msgs::msg::TwistStamped command;
+      command.header.frame_id = "base_heading";
+      command.header.stamp = source_now;
+      command.twist.linear.x = .2;
+      node.OnCommand(command);
+      Check(node.EffectiveCommand().x() == .2 && *node.command_stamp_ == command.header.stamp,
+            "receive-time command rejected clock offset or rewrote source stamp");
+      *node.command_receive_time_ -= std::chrono::seconds(1);
+      const auto expired_command = node.command_receive_time_;
+      node.OnCommand(command);
+      Check(node.command_receive_time_ == expired_command && node.EffectiveCommand().isZero(),
+            "duplicate command refreshed receive timeout");
+      command.header.stamp = source_now + rclcpp::Duration(0, 1);
+      node.OnCommand(command);
+      Check(node.EffectiveCommand().x() == .2, "new command did not resume after expiry");
+      command.header.stamp = source_now;
+      node.OnCommand(command);
+      Check(rclcpp::Time(*node.command_stamp_) > source_now,
+            "reversed command replaced the latest command");
+
+      TerrainPlannerNode::State state;
+      state.header.frame_id = "odom";
+      state.header.stamp = source_now;
+      state.base_orientation.w = 1;
+      AssignVector(node.nominal_input_.position.head<3>(), &state.com_position);
+      state.gait_clock_valid = true;
+      state.body_clock_valid = true;
+      state.gait_epoch_ns = source_now.nanoseconds() - 1000000000;
+      state.contact_estimated.fill(true);
+      state.contact_confirmed.fill(true);
+      for (int leg = 0; leg < 4; ++leg) {
+        AssignVector(node.nominal_input_.feet.row(leg).transpose(), &state.foot_position[leg]);
+      }
+      auto first = Install(node);
+      node.OnState(state);
+      Started(first);
+      Finish(node, first);
+      Check(node.last_published_stamp_ns_ == source_now.nanoseconds() &&
+            node.state_->gait_epoch_ns == state.gait_epoch_ns,
+            "receive-time publication lost original plan ID or gait epoch");
+      const auto published = node.last_published_stamp_ns_;
+      *node.state_receive_time_ -= std::chrono::seconds(1);
+      const auto expired_state = node.state_receive_time_;
+      node.OnState(state);
+      Check(node.state_receive_time_ == expired_state && !node.StateFresh(),
+            "duplicate state refreshed receive timeout");
+      state.header.stamp = source_now - rclcpp::Duration(0, 1);
+      node.OnState(state);
+      Check(node.state_receive_time_ == expired_state && !node.StateFresh(),
+            "out-of-order state refreshed receive timeout");
+      // 계산 완료 시점에도 원격 절대 시각이 아니라 최신 수신 만료를 적용한다.
+      auto stale = Install(node);
+      state.header.stamp = source_now + rclcpp::Duration(0, 1);
+      node.OnState(state);
+      Started(stale);
+      *node.state_receive_time_ -= std::chrono::seconds(1);
+      Finish(node, stale);
+      Check(node.last_published_stamp_ns_ == published && !node.solve_future_.valid(),
+            "expired receive-time state allowed publication or duplicate solve");
+      auto resumed = Install(node);
+      state.header.stamp = source_now + rclcpp::Duration(0, 2);
+      node.OnState(state);
+      Started(resumed);
+      Finish(node, resumed);
+      Check(node.last_published_stamp_ns_ == rclcpp::Time(state.header.stamp).nanoseconds(),
+            "new state did not restore publication after receive timeout");
+      // 로컬 ROS clock 역행 시 기존 reset이 수신 기록도 함께 비운다.
+      node.last_clock_ns_ = node.now().nanoseconds() + 1000000000;
+      node.OnTimer();
+      Check(!node.state_ && !node.state_receive_time_ && !node.command_receive_time_ &&
+            node.EffectiveCommand().isZero(), "clock reset retained stale receive state");
+    }
+    std::cout << "PASS receive-time +/-18s clocks, original IDs, duplicate/reversed inputs and expiry\n";
+  }
+
   static void Run() {
+    CheckReceiveTime();
     CheckSolverExperiment(false, false);
     CheckSolverExperiment(false, true);
     CheckSolverExperiment(true, false);

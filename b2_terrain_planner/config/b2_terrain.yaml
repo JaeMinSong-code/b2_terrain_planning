@@ -104,6 +104,8 @@ mapping:
 # 공통값에 각 모드의 차이만 덧씌운다. 평지 설정에 WBC 전용값을 섞지 않는다.
 planner:
   common:
+    # 실기 공개 실행기는 true로 덮어쓴다. 시뮬은 원본 시각의 만료 판정을 유지한다.
+    use_receive_time: false
     state_topic: /robot/locomotion_state
     state_frame: odom
     frame: elevation_odom

@@ -13,16 +13,32 @@ import tempfile
 import time
 
 import rclpy
+from rclpy.duration import Duration
 from rclpy.qos import qos_profile_sensor_data
 from b2_terrain_planner.msg import LocomotionPlan, LocomotionState
 from grid_map_msgs.msg import GridMap
 from std_msgs.msg import Float32MultiArray, String
+from visualization_msgs.msg import MarkerArray
 
 
 def main():
     rclpy.init()
     node = rclpy.create_node("locomotion_state_contract_test")
+    receive_time = "--receive-time" in sys.argv[2:]
+    source_offset = 0.0
+    if receive_time:
+        source_offset = 18.0
+        if "--past-clock" in sys.argv[2:]:
+            source_offset = -18.0
+
+    def source_stamp():
+        return (node.get_clock().now() + Duration(seconds=source_offset)).to_msg()
+
     plans = []
+    markers = []
+    marker_subscription = node.create_subscription(
+        MarkerArray, "/state_contract_test/markers",
+        lambda m: markers.append((m, node.get_clock().now().nanoseconds)), 10)
     pipeline = []
     status_subscription = node.create_subscription(
         String, "/state_contract_test/pipeline", lambda m: pipeline.append(json.loads(m.data)), 100)
@@ -75,7 +91,7 @@ def main():
                 map_pub.publish(terrain)
             if state_message is not None:
                 if fresh_state:
-                    state_message.header.stamp = node.get_clock().now().to_msg()
+                    state_message.header.stamp = source_stamp()
                 state_pub.publish(state_message)
             rclpy.spin_once(node, timeout_sec=0.02)
 
@@ -84,9 +100,12 @@ def main():
             "-p", "map_topic:=/state_contract_test/map",
             "-p", "plan_topic:=/state_contract_test/plan",
             "-r", "~/pipeline_status:=/state_contract_test/pipeline",
-            "-p", "publish_markers:=false", "-p", "command:=[0.0,0.0,0.0]",
+            "-p", "publish_markers:=true", "-p", "marker_topic:=/state_contract_test/markers",
+            "-p", "command:=[0.0,0.0,0.0]",
             "-p", "plan_rate_hz:=5.0", "-p", "time_limit:=3.0",
             "-p", "state_max_age:=4.0", "-p", "map_max_age:=4.0"]
+    if receive_time:
+        args += ["-p", "use_receive_time:=true"]
     if support_patch:
         args += ["-p", "support_patch.enabled:=true", "-p", "support_patch.half_width:=0.30"]
     environment = dict(os.environ, OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1")
@@ -94,7 +113,10 @@ def main():
         process = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, env=environment)
         try:
             pump(0.7)
-            for invalid in ("frame", "nan", "quaternion", "old", "future"):
+            invalid_inputs = ["frame", "nan", "quaternion"]
+            if not receive_time:
+                invalid_inputs.extend(["old", "future"])
+            for invalid in invalid_inputs:
                 bad = copy.deepcopy(state)
                 bad.header.stamp = node.get_clock().now().to_msg()
                 if invalid == "frame":
@@ -111,11 +133,23 @@ def main():
                 assert not plans, f"invalid state accepted: {invalid}"
 
             # 첫 유효 상태 하나만 반복 발행: 초기값 전달과 중복 계획 차단을 함께 검증한다.
-            state.header.stamp = node.get_clock().now().to_msg()
+            state.header.stamp = source_stamp()
             pump(3.5, state, fresh_state=False)
             assert len(plans) == 1, f"expected one plan, received {len(plans)}"
             plan = plans[0]
             assert plan.header == state.header
+            assert markers, "plan published without RViz trajectory markers"
+            marker_array, received_ns = markers[0]
+            assert len(marker_array.markers) == 6
+            for marker in marker_array.markers:
+                assert marker.header.frame_id == state.header.frame_id
+                assert marker.points, "empty trajectory/foothold marker"
+                if receive_time:
+                    stamp_ns = marker.header.stamp.sec * 10**9 + marker.header.stamp.nanosec
+                    assert abs(received_ns - stamp_ns) < 10**9, "marker retained remote clock"
+                    assert marker.header.stamp != plan.header.stamp
+                else:
+                    assert marker.header.stamp == plan.header.stamp
             for axis in ("x", "y", "z"):
                 assert abs(getattr(plan.base_pose[0].position, axis) -
                            getattr(state.com_position, axis)) < 1e-6
@@ -161,6 +195,8 @@ def main():
             # 전체 지지 확인 실패는 개별 다리 대신 leg=-1로 보고할 수 있다.
             assert process.poll() is None, "planner exited unexpectedly"
             print("PASS: initial CoM/feet, stamp, invalid/duplicate/reversed state, state/map expiry")
+            if receive_time:
+                print(f"PASS: source clock {source_offset:+.0f}s, original plan stamp, local RViz markers")
             if support_patch:
                 print("PASS: plan generated with unknown front terrain and 32 mm rear height mismatch")
         except Exception:
@@ -174,6 +210,7 @@ def main():
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
+            node.destroy_subscription(marker_subscription)
             node.destroy_subscription(status_subscription)
             node.destroy_subscription(subscription)
             node.destroy_node()

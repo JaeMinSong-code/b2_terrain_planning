@@ -57,8 +57,12 @@ MODE=sim RVIZ=1 ./b2_terrain_planner/scripts/run_elevation.sh
 source /opt/ros/humble/setup.bash
 source ~/ros2_ws/install/local_setup.bash
 ros2 run b2_terrain_planner terrain_planner_node --ros-args \
-  --params-file ~/ros2_ws/install/b2_terrain_planner/share/b2_terrain_planner/config/terrain_planner_wbc.yaml
+  --params-file ~/ros2_ws/install/b2_terrain_planner/share/b2_terrain_planner/config/terrain_planner_wbc.yaml \
+  -p use_receive_time:=true
 ```
+
+위 명령은 실기 입력용이다. 시뮬에서는 `use_receive_time:=false`를 사용한다.
+`b2_run_laptop.sh --tamols --rviz`는 선택한 실기·시뮬 소스에 맞춰 자동으로 설정한다.
 
 맵 입력 전환과 WBC 연결은 [계획기 연결 절차](docs/design_notes.md#맵과-ros-계획-실행)를 참고한다.
 

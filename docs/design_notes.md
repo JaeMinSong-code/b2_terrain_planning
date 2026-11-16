@@ -71,6 +71,29 @@ GUI·RViz·지도·TAMOLS·시각화 TF를 함께 실행하고, 지도 입력은
 속도와 yaw 속도이며, 기본 0.25초 동안 새 명령이 없으면 0으로 처리한다.
 `/terrain_planner_node/effective_command`에서 실제 계획 입력에 사용하는 값을 확인할 수 있다.
 단독 실행의 고정 `command` 파라미터는 `command_topic`이 비어 있을 때만 사용한다.
+
+실기 TAMOLS의 `use_receive_time: true`는 상태와 속도 명령의 유효 수신 시점에
+로컬 단조 시계를 기록하고, 수신 후 경과 시간을 기존 `state_max_age`·`command_timeout`
+(각 0.25초)에 비교한다. 입력이 중단되면 기존처럼 상태는 만료되고 명령은 0이 된다.
+원본 stamp 중복·역행 입력은 수신 시각을 갱신하지 않는다. frame·비유한 값·보행 시계의
+기존 검사는 보존한다. 지도는 지도 어댑터가 발행한 로컬 stamp의 기존 만료 검사를 따른다.
+원본 상태 stamp·gait epoch·active/parent plan ID·gait/body time은 재작성하지 않으며,
+반환 `LocomotionPlan`도 입력 상태의 원본 stamp를 유지해 로봇 WBC가 같은 시계로 평가한다.
+RViz `MarkerArray`만 로컬 발행 시각을 사용한다. `TAMOLS_SOLVE.state_age`는 이 모드에서
+계산에 사용한 snapshot의 수신 후 나이이며, 시작 snapshot 나이를 새 발행 기한으로 쓰지 않는다.
+현재 최신 상태의 수신 만료 판정은 계산 시작·완료·접촉 기억·datum·기존 fallback에 일관되게 적용한다.
+실기 공개 실행기는 YAML 기본 `false`를 CLI의 `true`로 덮어쓰고, 시뮬은 원본 시각 모드를 유지한다.
+호스트 시계 변경이나 제약·계산 예산·추가 발행 거부 조건은 없다. 수신 시각 방식은 입력의
+전송 전 지연을 측정하지 않으며, 전송 지연 자체를 보정한 것으로 해석하지 않는다.
+실기에서 로봇 시계가 노트북보다 약 17.9초 앞서 상태·명령을 미래 입력으로 거부하던
+경로에 적용한다. 지도 수신 시각 정렬과 달리 계획 식별·제어 위상은 원본 로봇 시계를 보존한다.
+검증: Release 빌드·설치, 관련 CTest 4개와 공개 실행 구성 시험 3개가 통과했다.
+설치본의 실기/시뮬 옵션 선택을 확인했고, `locomotion_state_ros_test.py`의 기본 모드,
+`--receive-time`, `--receive-time --past-clock`에서 실제 solver의 계획·몸통/발 마커
+발행과 원본 stamp 보존·잘못된 입력·중복/역행·상태/지도 만료를 확인했다. C++ 시험은
+명령 만료·수신 만료 후 복귀·계산 완료 시 최신 상태 만료·clock reset도 검증한다.
+격리 모의 입력 시험이며 실제 실기 RViz 화면·보행 성공을 의미하지 않는다.
+
 통합 WBC 설정은 전역 지면 오프셋과 작은 접촉 기억 패치를 planner 입력에 적용한다.
 명령 전달 및 국소 지도 보정과 전체 폐루프 보행 성공은 별도로 검증한다.
 `/terrain_planner/elevation_map_corrected`는 실제 SQP 입력의 z 보정·접촉발 패치 적용 후
@@ -465,6 +488,7 @@ RViz의 Fixed Frame과 연결되는 TF도 같은 좌표 계약에 맞춰야 한�
 | ROS 노드 설정 | 기본값 |
 |---|---|
 | `state_topic`, `state_frame` | `/robot/locomotion_state`, `odom` |
+| `use_receive_time` | 기본 false; 실기 공개 실행기 true, 상태·명령은 수신 후 만료, 반환 계획은 원본 시각 보존 |
 | `state_max_age`, `map_max_age` | 0.25 s, 1.0 s |
 | `map_topic` | `/elevation_mapping_node/elevation_map_raw` |
 | `frame` | `odom` — 입력 맵은 기본 `elevation_odom`이므로 실행 시 확인 |

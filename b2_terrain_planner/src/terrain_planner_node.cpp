@@ -1,9 +1,9 @@
 /**
  * @file terrain_planner_node.cpp
  * @brief elevation map + WBC 상태를 구독해 TAMOLS 계획을 LocomotionPlan으로 발행하는 ROS2 노드.
- * @version 0.0.62
+ * @version 0.0.63
+ * @update 2026-11-16: 실기 상태·명령의 수신 후 만료와 원본 계획 시각 보존을 분리함.
  * @update 2026-11-10: 발행 메시지의 위치·속도·가속도 벡터 대입을 공통 함수로 정리함.
- * @update 2026-11-10: 스윙 곡선의 해석 속도·가속도를 위치와 함께 발행해 C2 복원을 지원함.
  *
  * 모든 계산은 odom 프레임에서 수행한다. 발행 궤적(몸통/네 발)은 WBC 추종 모드가 소비한다.
  * 공통 센서 기반 CoM/발 상태를 초기 조건으로 사용하고 입력 만료를 검사한다.
@@ -108,6 +108,7 @@ class TerrainPlannerNode : public rclcpp::Node {
       : rclcpp::Node("terrain_planner_node", options) {
     state_topic_ = declare_parameter<std::string>("state_topic", "/robot/locomotion_state");
     state_frame_ = declare_parameter<std::string>("state_frame", "odom");
+    use_receive_time_ = declare_parameter<bool>("use_receive_time", false);
     state_max_age_ = declare_parameter<double>("state_max_age", 0.25);
     map_max_age_ = declare_parameter<double>("map_max_age", 1.0);
     if (!std::isfinite(state_max_age_) || state_max_age_ <= 0.0 ||
@@ -233,6 +234,8 @@ class TerrainPlannerNode : public rclcpp::Node {
     get_node_waitables_interface()->add_waitable(completion_, nullptr);
     RCLCPP_INFO(get_logger(), "terrain_planner_node: state=%s map=%s plan=%s asynchronous, fallback=%.1fHz",
                 state_topic_.c_str(), map_topic_.c_str(), plan_topic_.c_str(), plan_rate_hz_);
+    RCLCPP_INFO(get_logger(), "use_receive_time=%d (plan stamps preserve robot time)",
+                static_cast<int>(use_receive_time_));
     RCLCPP_INFO(get_logger(), "SQP line_search_projection=%d terrain.candidate_retries=%d qp_working_set=%d "
                 "reuse_qp_working_set=%d reuse_qp_direction=%d time_limit=%.3f "
                 "capture_gain=%.2f capture_limit=%.2f brake_fallback=%d/%.2fs",
@@ -262,6 +265,7 @@ class TerrainPlannerNode : public rclcpp::Node {
     bool touchdown_stop = false;
     std::optional<HeightMap> swing_terrain;
     double diagnostic_datum_offset = 0.0;
+    std::optional<std::chrono::steady_clock::time_point> state_receive_time;
   };
 
   struct PublishedPlan {
@@ -464,7 +468,7 @@ class TerrainPlannerNode : public rclcpp::Node {
         << ",\"worst_constraint\":" << std::quoted(worst)
         << ",\"worst_violation\":" << number(worst_violation)
         << ",\"warm_start\":" << std::quoted(result.warm_start.reason)
-        << ",\"state_age\":" << number((now() - rclcpp::Time(stamp)).seconds())
+        << ",\"state_age\":" << number(InputAge(stamp, pending.state_receive_time))
         << ",\"gait_time\":" << number(input.gait_time)
         << ",\"body_time\":" << number(BodyTime(input))
         << ",\"gait_hold_duration\":" << number(input.gait_hold_duration)
@@ -636,9 +640,10 @@ class TerrainPlannerNode : public rclcpp::Node {
   }
 
   void OnCommand(const geometry_msgs::msg::TwistStamped& message) {
+    const auto received = std::chrono::steady_clock::now();
     const auto& v = message.twist;
     if (message.header.frame_id != "base_heading" ||
-        !Fresh(message.header.stamp, command_timeout_) ||
+        !FreshInput(message.header.stamp, received, command_timeout_) ||
         !std::isfinite(v.linear.x) || !std::isfinite(v.linear.y) ||
         !std::isfinite(v.linear.z) || !std::isfinite(v.angular.x) ||
         !std::isfinite(v.angular.y) || !std::isfinite(v.angular.z)) {
@@ -650,12 +655,13 @@ class TerrainPlannerNode : public rclcpp::Node {
     if (command_stamp_ && rclcpp::Time(message.header.stamp) <=
                           rclcpp::Time(*command_stamp_)) return;
     command_stamp_ = message.header.stamp;
+    command_receive_time_ = received;
     command_ << v.linear.x, v.linear.y, v.angular.z;
   }
 
   Eigen::Vector3d EffectiveCommand() const {
     if (!command_topic_.empty() &&
-        (!command_stamp_ || !Fresh(*command_stamp_, command_timeout_))) {
+        (!command_stamp_ || !FreshInput(*command_stamp_, command_receive_time_, command_timeout_))) {
       return Eigen::Vector3d::Zero();
     }
     return command_;
@@ -770,7 +776,7 @@ class TerrainPlannerNode : public rclcpp::Node {
   // 상수가 되게 한다. 적용은 solve 입력 복사본에만 하므로 저장 지도는 오염되지 않는다.
   void UpdateMapDatum() {
     if (!map_datum_reanchor_enabled_ || !terrain_ || !state_ ||
-        !Fresh(state_->header.stamp, state_max_age_)) {
+        !StateFresh()) {
       return;
     }
     std::vector<double> diffs;
@@ -796,7 +802,7 @@ class TerrainPlannerNode : public rclcpp::Node {
 
   void RememberSupportContacts() {
     if (!support_patch_enabled_ || !terrain_ || !state_ ||
-        !Fresh(state_->header.stamp, state_max_age_)) return;
+        !StateFresh()) return;
     std::array<Eigen::Vector3d, 4> feet;
     std::array<bool, 4> contacts{};
     for (int leg = 0; leg < 4; ++leg) {
@@ -1001,13 +1007,34 @@ class TerrainPlannerNode : public rclcpp::Node {
     return age >= 0.0 && age <= max_age;
   }
 
+  // 수신 후 경과 시간만 로컬 단조 시계로 측정하고 계획 ID/위상의 원본 stamp는 보존한다.
+  double InputAge(const builtin_interfaces::msg::Time& stamp,
+                  const std::optional<std::chrono::steady_clock::time_point>& received) const {
+    if (!use_receive_time_) return (now() - rclcpp::Time(stamp)).seconds();
+    if (!received) return std::numeric_limits<double>::infinity();
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - *received).count();
+  }
+
+  bool FreshInput(const builtin_interfaces::msg::Time& stamp,
+                  const std::optional<std::chrono::steady_clock::time_point>& received,
+                  double max_age) const {
+    if (stamp.sec < 0 || stamp.nanosec >= 1000000000U) return false;
+    const double age = InputAge(stamp, received);
+    return age >= 0.0 && age <= max_age;
+  }
+
+  bool StateFresh() const {
+    return state_ && FreshInput(state_->header.stamp, state_receive_time_, state_max_age_);
+  }
+
   void OnState(const b2_terrain_planner::msg::LocomotionState& msg) {
+    const auto received = std::chrono::steady_clock::now();
     auto finite = [](const auto& v) {
       return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
     };
     const auto& q = msg.base_orientation;
     const double norm = std::sqrt(q.x*q.x + q.y*q.y + q.z*q.z + q.w*q.w);
-    bool valid = msg.header.frame_id == state_frame_ && Fresh(msg.header.stamp, state_max_age_) &&
+    bool valid = msg.header.frame_id == state_frame_ && FreshInput(msg.header.stamp, received, state_max_age_) &&
         finite(msg.com_position) && finite(msg.com_velocity) &&
         finite(msg.base_angular_velocity) && std::isfinite(norm) && std::abs(norm - 1.0) < 1e-3;
     for (int leg = 0; leg < 4; ++leg) {
@@ -1059,6 +1086,7 @@ class TerrainPlannerNode : public rclcpp::Node {
       }
     }
     state_ = msg;
+    state_receive_time_ = received;
     // capture 보정용 측정 CoM XY 속도 기록. 보행주기 창 평균으로 트롯 출렁임을
     // 걸러낸다(순간 속도 사용 금지 — aliasing으로 발 배치가 요동한다).
     const double stamp_sec = static_cast<double>(stamp) * 1e-9;
@@ -1092,6 +1120,7 @@ class TerrainPlannerNode : public rclcpp::Node {
       retry_requested_ = false;
       swing_references_ = {};
       state_.reset();
+      state_receive_time_.reset();
       terrain_.reset();
       support_patch_memory_.Reset();
       previous_.reset();
@@ -1103,6 +1132,7 @@ class TerrainPlannerNode : public rclcpp::Node {
       epoch_ns_.reset();
       last_planned_ns_ = -1;
       command_stamp_.reset();
+      command_receive_time_.reset();
       if (!command_topic_.empty()) command_.setZero();
     }
     last_clock_ns_ = current_time;
@@ -1126,7 +1156,7 @@ class TerrainPlannerNode : public rclcpp::Node {
       PublishPipelineStatus("deferred", "no_state");
       return;
     }
-    if (!Fresh(state_->header.stamp, state_max_age_)) {
+    if (!StateFresh()) {
       PublishPipelineStatus("deferred", "state_not_fresh");
       return;
     }
@@ -1268,6 +1298,7 @@ class TerrainPlannerNode : public rclcpp::Node {
     retry_requested_ = false;
     pending_solve_ = PendingSolve{input, state, map_stamp_, generation_,
                                   touchdown_stop_, swing_terrain};
+    pending_solve_->state_receive_time = state_receive_time_;
     if (map_datum_reanchor_enabled_) pending_solve_->diagnostic_datum_offset = map_datum_.offset;
     ++attempt_seq_;
     solve_state_stamp_ns_ = stamp_ns;
@@ -1353,7 +1384,7 @@ class TerrainPlannerNode : public rclcpp::Node {
     if (!brake_fallback_enabled_ || !state_) return;
     const auto state = *state_;
     if (!state.gait_clock_valid || !state.body_clock_valid || !state.gait_paused) return;
-    if (!Fresh(state.header.stamp, state_max_age_)) return;
+    if (!StateFresh()) return;
     if (last_published_stamp_ns_ <= 0) return;
     const double stall =
         static_cast<double>(rclcpp::Time(state.header.stamp).nanoseconds() -
@@ -1426,7 +1457,7 @@ class TerrainPlannerNode : public rclcpp::Node {
     }
     if (publishable) {
       // 시작 snapshot의 나이를 계산 기한으로 사용하지 않는다. 최신 입력만 확인한다.
-      publishable = Fresh(state_->header.stamp, state_max_age_);
+      publishable = StateFresh();
       reason = "state_not_fresh_after_solve";
     }
     if (publishable) {
@@ -1604,10 +1635,13 @@ class TerrainPlannerNode : public rclcpp::Node {
     const int n = static_cast<int>(plan.base_pose.size());
     visualization_msgs::msg::MarkerArray arr;
 
+    // RViz 전용 시각은 로컬 표시 시계에 맞춘다. LocomotionPlan은 원본 시각을 유지한다.
+    rclcpp::Time marker_stamp = stamp;
+    if (use_receive_time_) marker_stamp = now();
     auto make = [&](const std::string& ns, int id, int type) {
       visualization_msgs::msg::Marker m;
       m.header.frame_id = active_frame_;
-      m.header.stamp = stamp;
+      m.header.stamp = marker_stamp;
       m.ns = ns; m.id = id; m.type = type;
       m.action = visualization_msgs::msg::Marker::ADD;
       m.pose.orientation.w = 1.0;
@@ -1674,10 +1708,12 @@ class TerrainPlannerNode : public rclcpp::Node {
   std::string command_topic_;
   double command_timeout_ = 0.25;
   std::optional<builtin_interfaces::msg::Time> command_stamp_;
+  std::optional<std::chrono::steady_clock::time_point> command_receive_time_;
   rclcpp::Subscription<geometry_msgs::msg::TwistStamped>::SharedPtr command_sub_;
   rclcpp::Publisher<geometry_msgs::msg::TwistStamped>::SharedPtr effective_command_pub_;
   std::optional<HeightMap> terrain_;
   std::optional<b2_terrain_planner::msg::LocomotionState> state_;
+  std::optional<std::chrono::steady_clock::time_point> state_receive_time_;
   builtin_interfaces::msg::Time map_stamp_;
   std::optional<int64_t> epoch_ns_;
   int64_t last_clock_ns_ = 0, last_planned_ns_ = -1;
@@ -1711,6 +1747,7 @@ class TerrainPlannerNode : public rclcpp::Node {
   double map_datum_max_rate_ = 0.01;
   DatumOffsetState map_datum_;
   std::int64_t map_datum_stamp_ns_ = 0;
+  bool use_receive_time_ = false;
   double state_max_age_ = 0.25, map_max_age_ = 1.0;
 
   rclcpp::Subscription<b2_terrain_planner::msg::LocomotionState>::SharedPtr state_sub_;
