@@ -15,12 +15,13 @@ input:
     odom_topic: /dog_odom
     # 점군·odom을 로컬 수신 시각으로 정렬하고 점군·TF에도 같은 시각을 쓴다.
     use_receive_time: true
-    # nominal 발 박스를 hip 바깥까지 넓히고 상단 안테나에 높이 여유를 둔다.
+    # visual 링크 박스를 측정 관절각으로 이동·회전한다. 배 아래 빈 공간은 보존한다.
     self_filter.enabled: true
-    self_filter.nominal_joint_deg: [0.0, 44.30, -85.94]
-    self_filter.box_padding_xy: [0.0, 0.08]   # 앞뒤 유지, 좌우 각 8 cm
-    self_filter.box_top_padding: 0.05         # LiDAR 원점보다 5 cm 위까지
-    self_filter.foot_padding: 0.0
+    self_filter.link_padding: 0.04          # 몸통·다리 visual 경계 바깥 각 4 cm
+    self_filter.hip_padding: 0.08           # hip visual 경계 바깥 각 8 cm
+    self_filter.box_padding_xy: [0.0, 0.08] # 몸통 visual+link_padding에 좌우 각 8 cm 추가
+    self_filter.box_top_padding: 0.05       # 몸통 상단은 최소 LiDAR 원점보다 5 cm 위
+    self_filter.foot_padding: 0.0           # 발 visual 박스·구 전용; 지면 과삭제 방지
     self_filter.joint_max_age: 0.15
     self_filter.joint_topic: /robot_data
     self_filter.appendage_ids: [leg_fl, leg_fr, leg_rl, leg_rr]

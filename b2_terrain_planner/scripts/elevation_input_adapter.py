@@ -28,7 +28,9 @@ from elevation_common import (
     Pose, decode_xyz, interpolate, quaternion_product, rotation, unit_quaternion,
 )
 
-from elevation_self_filter import FootKinematics, JointHistory, measured_joints, keep_external_points
+from elevation_self_filter import (
+    JointHistory, RobotSelfFilter, keep_external_points, measured_joints,
+)
 
 
 def seconds(stamp):
@@ -68,7 +70,8 @@ class ElevationInputAdapter(Node):
             'extrinsic_child_from_cloud': False,
             'extrinsic_xyz': [0.0, 0.0, 0.0], 'extrinsic_xyzw': [0.0, 0.0, 0.0, 1.0],
             'self_filter.enabled': False,
-            'self_filter.nominal_joint_deg': [0.0, 44.30, -85.94],
+            'self_filter.link_padding': 0.04,
+            'self_filter.hip_padding': 0.08,
             'self_filter.box_padding_xy': [0.0, 0.0],
             'self_filter.box_top_padding': 0.0,
             'self_filter.foot_radius': 0.032, 'self_filter.foot_padding': 0.0,
@@ -115,21 +118,23 @@ class ElevationInputAdapter(Node):
             raise ValueError('self filter measured joints require receive-time mode')
         from taskmsgs.msg import RobotToGui
         model = Path(get_package_share_directory('b2_terrain_planner')) / 'model/unitree_b2/b2.urdf'
-        self.foot_kinematics = FootKinematics(model)
-        nominal = np.tile(np.deg2rad(self.cfg['self_filter.nominal_joint_deg']), (4, 1))
-        self.nominal_feet = self.foot_kinematics.feet(nominal)
-        padding_xy = np.asarray(self.cfg['self_filter.box_padding_xy'], dtype=float)
-        top_padding = self.cfg['self_filter.box_top_padding']
-        if (padding_xy.shape != (2,) or not np.isfinite(padding_xy).all()
-                or np.any(padding_xy < 0) or not np.isfinite(top_padding)
-                or top_padding < 0):
-            raise ValueError('invalid self filter box padding')
+        self.robot_filter = RobotSelfFilter(
+            model, model.with_name('self_filter_geometry.json'),
+            self.cfg['self_filter.link_padding'], self.cfg['self_filter.hip_padding'],
+            self.cfg['self_filter.foot_padding'], self.cfg['self_filter.box_padding_xy'],
+            self.cfg['self_filter.box_top_padding'])
         self.joint_history = JointHistory()
         self.foot_radius = (self.cfg['self_filter.foot_radius']
                             + self.cfg['self_filter.foot_padding'])
-        if (self.cfg['self_filter.foot_padding'] < 0 or self.foot_radius <= 0
+        if (not np.isfinite(self.foot_radius) or self.foot_radius <= 0
+                or not np.isfinite(self.cfg['self_filter.foot_radius'])
+                or self.cfg['self_filter.foot_radius'] <= 0
+                or not np.isfinite(self.cfg['self_filter.joint_max_age'])
                 or self.cfg['self_filter.joint_max_age'] <= 0):
             raise ValueError('invalid self filter radius or joint age')
+        ids = self.cfg['self_filter.appendage_ids']
+        if len(ids) != 4 or len(set(ids)) != 4:
+            raise ValueError('self filter requires four distinct appendage IDs in FL/FR/RL/RR order')
         self.filter_markers = self.create_publisher(MarkerArray, '/elevation/self_filter', 1)
         self.filter_status = self.create_publisher(String, '/elevation/self_filter_status', 1)
         self.create_subscription(RobotToGui, self.cfg['self_filter.joint_topic'],
@@ -143,55 +148,61 @@ class ElevationInputAdapter(Node):
             self.get_logger().warning('self filter joints: ' + str(exc), throttle_duration_sec=5.)
 
     def filter_self_points(self, xyz, sensor_p, sensor_q, stamp):
-        lower = self.nominal_feet.min(axis=0)
-        upper = self.nominal_feet.max(axis=0)
-        # hip 바깥과 상부 장착물까지 확장하되 발밑 지면 경계는 유지한다.
-        lower[:2] -= self.cfg['self_filter.box_padding_xy']
-        upper[:2] += self.cfg['self_filter.box_padding_xy']
-        upper[2] = sensor_p[2] + self.cfg['self_filter.box_top_padding']
-        feet = np.empty((0, 3))
         joints = self.joint_history.at(seconds(stamp), self.cfg['self_filter.joint_max_age'])
-        if joints is not None:
-            feet = self.foot_kinematics.feet(joints)
+        if joints is None:
+            self.publish_filter_markers([], np.empty((0, 3)), stamp)
+            self.filter_status.publish(String(data=(
+                'waiting: missing/stale measured joints; cloud withheld; measured_feet=0/4')))
+            raise ValueError('self filter requires fresh measured joints')
+        boxes, feet = self.robot_filter.regions(joints, sensor_p[2])
         points_body = xyz @ rotation(sensor_q).T + sensor_p
-        keep = keep_external_points(points_body, lower, upper, feet, self.foot_radius)
-        self.publish_filter_markers(lower, upper, feet, stamp)
+        keep = keep_external_points(points_body, boxes, feet, self.foot_radius)
+        self.publish_filter_markers(boxes, feet, stamp)
         self.filter_status.publish(String(data=(
-            f'removed={np.count_nonzero(~keep)}/{len(xyz)}; measured_feet={len(feet)}/4')))
+            f'removed={np.count_nonzero(~keep)}/{len(xyz)}; '
+            f'visual_links={len(boxes)}; measured_feet={len(feet)}/4')))
         return xyz[keep]
 
-    def publish_filter_markers(self, lower, upper, feet, stamp):
-        markers = []
-        for index in range(5):
+    def publish_filter_markers(self, boxes, feet, stamp):
+        # 기존 단일 박스와 만료된 링크 표시까지 같은 메시지에서 정리한다.
+        clear = Marker()
+        clear.header.stamp = stamp
+        clear.header.frame_id = 'elevation_base'
+        clear.action = Marker.DELETEALL
+        markers = [clear]
+        for index, box in enumerate(boxes):
             marker = Marker()
             marker.header.stamp = stamp
             marker.header.frame_id = 'elevation_base'
-            marker.ns = 'self_filter'
+            marker.ns = 'self_filter_links'
             marker.id = index
+            marker.text = box.name
             marker.pose.orientation.w = 1.
             marker.lifetime = Duration(seconds=0.5).to_msg()
-            if index == 0:
-                marker.type = Marker.LINE_LIST
-                marker.scale.x = .008
-                marker.color.r, marker.color.g, marker.color.a = 1., .65, .9
-                corners = np.array([[x, y, z] for x in (lower[0], upper[0])
-                                    for y in (lower[1], upper[1])
-                                    for z in (lower[2], upper[2])])
-                for a in range(8):
-                    for bit in (1, 2, 4):
-                        b = a ^ bit
-                        if a < b:
-                            for point in (corners[a], corners[b]):
-                                marker.points.append(Point(x=float(point[0]),
-                                                           y=float(point[1]), z=float(point[2])))
-            elif index <= len(feet):
-                marker.type = Marker.SPHERE
-                point = feet[index - 1]
-                marker.pose.position = Point(x=float(point[0]), y=float(point[1]), z=float(point[2]))
-                marker.scale.x = marker.scale.y = marker.scale.z = 2 * self.foot_radius
-                marker.color.r, marker.color.b, marker.color.a = 1., .5, .45
-            else:
-                marker.action = Marker.DELETE
+            marker.type = Marker.LINE_LIST
+            marker.scale.x = .004
+            marker.color.r, marker.color.g, marker.color.a = 1., .65, .9
+            corners = box.corners()
+            for a in range(8):
+                for bit in (1, 2, 4):
+                    b = a ^ bit
+                    if a < b:
+                        for point in (corners[a], corners[b]):
+                            marker.points.append(Point(x=float(point[0]),
+                                                       y=float(point[1]), z=float(point[2])))
+            markers.append(marker)
+        for index, foot in enumerate(feet):
+            marker = Marker()
+            marker.header.stamp = stamp
+            marker.header.frame_id = 'elevation_base'
+            marker.ns = 'self_filter_feet'
+            marker.id = index
+            marker.type = Marker.SPHERE
+            marker.pose.orientation.w = 1.
+            marker.pose.position = Point(x=float(foot[0]), y=float(foot[1]), z=float(foot[2]))
+            marker.scale.x = marker.scale.y = marker.scale.z = 2 * self.foot_radius
+            marker.color.r, marker.color.b, marker.color.a = 1., .5, .45
+            marker.lifetime = Duration(seconds=0.5).to_msg()
             markers.append(marker)
         self.filter_markers.publish(MarkerArray(markers=markers))
 

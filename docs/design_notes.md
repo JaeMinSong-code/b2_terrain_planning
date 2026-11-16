@@ -1466,43 +1466,65 @@ ros2 topic hz /elevation_mapping_node/elevation_map_raw
 ### 실기 자기 점군 필터
 
 `input.real.self_filter.enabled`는 기본 true다. 입력 adapter가 센서 점을 몸통 좌표로
-변환해 nominal 발 사각형을 hip 바깥과 상부 장착물까지 확장한 박스와 측정 발 구 내부·경계의
-점을 제외한다. 출력은 남은 점의 원래 센서 좌표를 유지하므로 TF와 지도 입력 계약은 같다.
+변환해 **URDF visual 링크별 방향 박스와 측정 발 구 내부·경계**의 점을 제외한다.
+출력은 남은 점의 원래 센서 좌표를 유지하므로 TF와 지도 입력 계약은 같다.
 기존 `protection_zone`(지도 셀 시간 무효화 방지)과는 별도 기능이다.
 
-- 박스: 패키지 B2 URDF에 `self_filter.nominal_joint_deg: [0, 44.30, -85.94]`를 적용한
-  네 발 중심의 X/Y 최소·최대, Z 최솟값을 사용한다. 이는 planner 초기 nominal 관절
-  자세와 같다. `self_filter.box_padding_xy: [0.0, 0.08]` m로 앞뒤 범위는 유지하고,
-  좌우 각 8 cm를 확장해 hip 바깥 폭을 포함한다. 상단은 실제 sensor extrinsic의 Z에
-  `self_filter.box_top_padding: 0.05` m를 더해 머리 뒤 안테나 높이에 여유를 둔다.
-  기본 base_link 범위는 대략 X [-0.34039, 0.31661], Y [-0.27173, 0.27173],
-  Z [-0.51206, 0.22851] m다. 하단은 nominal 발 높이를 유지한다.
-- 발: `/robot_data`의 `appendage_ids`, `appendage_joint_counts`, `appendage_actual_joints`를
-  ID 순서로 배치한 측정 관절각으로 같은 URDF의 FK를 계산한다. 계획 착지점이나
-  quaternion 성분을 포함한 `jt_pos_enc` 배열을 사용하지 않는다. HOME에서도 동작한다.
-- 반경 원본은 `planner.common.foot_radius`(0.032 m)이며 설정 생성기가 입력 adapter에도
-  전달한다. `self_filter.foot_padding` 기본 0 m를 더해 조절할 수 있다.
+- 원인: 기존 필터는 nominal 발 위치로 만든 큰 박스와 측정 발 구만 사용했다.
+  hip·허벅지·종아리 visual은 반영하지 않아 박스 밖 자기 반사점이 지도에 들어갈 수 있었고,
+  박스 하단이 nominal 발 높이(-0.51206 m)라 배 아래 빈 공간의 지형도 제거했다.
+- 형상: `model/unitree_b2/self_filter_geometry.json`에 31개 visual 링크의 경계를 저장한다.
+  원본 OBJ/STL의 꼭짓점에 visual origin과 scale을 반영한 링크 좌표 AABB이며,
+  실측 관절 FK로 이동·회전하므로 몸통 좌표에서는 방향 박스가 된다.
+  런타임에 원본 메시나 다른 저장소는 필요하지 않다. URDF 해시와 visual 링크 목록이
+  맞지 않으면 노드 시작을 거부한다. 추출 방법과 메시별 해시는 모델 문서/JSON에 기록한다.
+- 기본 여유: `self_filter.link_padding: 0.04` m는 몸통·다리 등 일반 링크,
+  `self_filter.hip_padding: 0.08` m는 네 hip 링크에 적용한다.
+  `self_filter.foot_padding: 0.0` m는 발 visual 박스와 발 구에 별도로 적용한다.
+  모든 값은 형상의 각 면 바깥으로 더하는 길이이며 음수·NaN·무한대는 거부한다.
+- 몸통: `self_filter.box_padding_xy: [0.0, 0.08]` m는 이제 **몸통 visual＋link_padding**에
+  추가하는 X/Y 여유다. 상단은 visual＋padding과 sensor Z＋
+  `self_filter.box_top_padding: 0.05` m 중 높은 값을 사용해 상부 장착물 제거를 유지한다.
+  기본 몸통 범위는 대략 X [-0.46337, 0.47099], Y [-0.26893, 0.26893],
+  Z [-0.14498, 0.28250] m다. 하단은 실제 배 아래쪽＋4 cm이고, 그 아래는 다리·발 형상에
+  해당하는 부분만 제거한다. 이전 `self_filter.nominal_joint_deg`는 더 이상 사용하지 않는다.
+- 관절: `/robot_data`의 `appendage_ids`, `appendage_joint_counts`, `appendage_actual_joints`를
+  설정 ID 순서(FL/FR/RL/RR × hip/thigh/calf)로 배치해 URDF 전체 링크 FK를 계산한다.
+  계획 착지점이나 quaternion 성분을 포함한 `jt_pos_enc` 배열을 사용하지 않는다.
+  현재 관절 데이터 경로를 재사용하므로 개별 다리 TF 발행에 의존하지 않는다. HOME에서도 동작한다.
+- 발 구 반경 원본은 `planner.common.foot_radius`(0.032 m)이며 설정 생성기가 adapter에도
+  전달한다. 여기에 `foot_padding`을 더하고 발 visual 박스와 합집합으로 제거한다.
 - 관절 입력에는 stamp가 없어 노트북 수신 시각을 기록한다. 보간 가능한 두 표본이 있으면
   관절각을 보간하고, 없으면 점군보다 앞선 최근 측정을 사용한다. 다음 관절 표본을 기다려
-  지도 갱신을 지연시키지 않는다. `self_filter.joint_max_age` 기본 0.15 s가 지난 발 위치는
-  사용하지 않고 몸체 박스만 유지한다. 이 방식의 시간 오차에는 관절 발행 주기와 전송 지연이 포함된다.
+  지도 갱신을 지연시키지 않는다. 측정이 없거나 `self_filter.joint_max_age` 기본 0.15 s를
+  넘으면 **해당 스캔의 지도 입력을 보류**하고 마커를 지운다. 대기 한도 `queue_wait`가
+  지나면 스캔을 버리며, 신선한 관절 측정을 받은 다음 스캔부터 자동 복구한다.
+  시간 오차에는 관절 발행 주기와 전송 지연이 포함되므로 실제 보행 시 여유 조정이 필요할 수 있다.
 - 입력 frame/odom 불연속 reset은 관절 이력도 지운다. 모든 점이 제거된 스캔은 빈 점군을
   GPU에 전달하지 않고 다음 스캔을 처리한다. 이미 지형에 반영된 값은 필터로 지우지 않는다.
-- `/elevation/self_filter` MarkerArray는 `elevation_base` 좌표에 박스 테두리와 발 구를
-  표시한다. `/elevation/self_filter_status`에서 제거 수와 `measured_feet=4/4` 또는 `0/4`를
-  확인한다. RViz의 `SelfFilter` 체크는 표시만 바꾸며 실제 필터는 YAML로 설정한다.
+- `/elevation/self_filter` MarkerArray는 `elevation_base` 좌표에 링크별 박스 테두리와 발 구를
+  표시한다. 실제 필터와 같은 경계를 사용한다. `/elevation/self_filter_status`에서 제거 수,
+  `visual_links=31`, `measured_feet=4/4`를 확인한다. 관절 누락/만료 시에는
+  `cloud withheld; measured_feet=0/4`로 표시한다. RViz `SelfFilter` 체크는 표시만 바꾸며
+  실제 필터는 YAML로 설정한다.
 - 원본 시각 sim/WBC 입력 모드에서는 기본 비활성이다. 실기 입력의 수신 시각 모드에만
-  stamp 없는 관절 입력을 연결한다. 박스/발 구 안의 실제 장애물 점도 함께 제외된다.
+  stamp 없는 관절 입력을 연결한다. 메시 자체의 정밀 충돌 판정은 아니므로
+  링크 박스/발 구 안의 실제 장애물 점도 함께 제외된다.
 
-박스 확장은 입력 어댑터/FK/필터 20개와 설정 생성 8개 시험, 패키지 빌드·설치를 통과했다.
-hip·안테나 표본 제거, 외곽·하단 지면 보존과 표시 경계 일치, 설치본 설정 반영을 확인했다.
-실제 안테나 잔여 점 제거 여부는 확장 설정으로 지도 재시작 후 확인해야 한다.
+설정 적용은 패키지 재빌드 후 맵 재시작으로 수행한다. 재시작 시 기존 clear-map 절차로
+누적된 자기 반사 높이를 지우고 새 필터의 점군으로 다시 갱신한다.
 
-기존 필터 검증: 입력 어댑터/FK/필터 19개와 설정 생성 8개 테스트, 패키지 빌드·설치를 통과했다.
-기록한 실기 점군·KF와 시험용 관절각을 격리 도메인에서 재생해 지도 27회 발행과 마지막
-유효 셀 3,016개를 확인했다. 샘플 스캔에서 427/41,914개 점 제거, FK 마커 이동과 관절
-입력 중단 후 발 구 해제·몸체 박스 유지도 확인했다. 이 시험은 실제 관절 측정과 LiDAR의
-동시 실기 검증이나 보행 검증을 대신하지 않는다.
+현재 검증: 입력 어댑터/FK/필터 26개와 설정 생성 8개 시험 통과. 움직이는 링크의 경계,
+hip 앞뒤 돌출, 상부 장착물 제거, 배 아래 지형 보존, 센서 회전, RViz 경계 일치,
+관절 만료 시 입력 보류·정상 복구와 모델 불일치 거부를 확인했다.
+원본 visual 꼭짓점 323,671개가 관절을 움직인 자세에서도 각 링크 필터에 모두 포함되며,
+메타데이터 재생성 결과가 저장된 JSON과 일치했다. 합성 점군 41,914점의 FK＋필터는
+이 PC에서 중앙값 약 2.94 ms, p95 약 3.03 ms였다(30회, BLAS 1 thread, ROS 비용 제외).
+실제 LiDAR·측정 관절 동시 입력과 보행 중 잔여 반사점 제거는 아직 실기 검증 전이다.
+Release ROS 패키지 빌드와 `/tmp/b2-self-filter-install` 설치도 통과했다. 설치본의
+생성된 실기 YAML로 adapter를 초기화해 31개 링크 로딩, 실제 `RobotToGui` 타입의 관절
+콜백과 배 아래 지형 보존을 확인했다. 이 검증은 콜백 직접 호출이며 샌드박스의 DDS 소켓
+제한으로 실제 ROS 통신 검증은 포함하지 않는다. 기본 워크스페이스 설치본은 재빌드가 필요하다.
 
 
 ### 시뮬 GT odometry의 의미와 한계

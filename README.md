@@ -6,7 +6,7 @@ CLI는 B2 상태 YAML을 읽어 독립적으로 계획을 계산한다.
 
 이 저장소의 범위는 **센서 입력 → 지형 맵 → 상위 계획 → ROS 출력**이다. WBC·모터 제어·
 MuJoCo 실행파일은 별도 `b2_deploy_ws`가 소유한다. 이 저장소에는 pRbLibrary 소스나
-서브모듈이 없으며 B2 URDF 복제본만 포함한다.
+서브모듈이 없으며 B2 URDF 복제본과 자기 점군 필터용 visual 경계 데이터를 포함한다.
 
 알고리즘 근거, 구현 경계, 진단 토픽, 맵 런타임 절차, 평지 검증, 검증 기록 등 자세한
 내용은 **[docs/design_notes.md](docs/design_notes.md)** 하나에 모아 두었다.
@@ -127,6 +127,16 @@ RVIZ=1 ./b2_terrain_planner/scripts/run_elevation.sh
 # 실기 센서에 맵과 RViz 연결 (NIC 이름은 실제 환경에 맞춘다)
 MODE=real INTERFACE=enp3s0 RVIZ=1 ./b2_terrain_planner/scripts/run_elevation.sh
 ```
+
+실기 자기 점군 필터는 URDF의 31개 visual 링크 경계를 측정 관절각에 맞춰 움직인다.
+`config/b2_terrain.yaml`의 `input.real.self_filter.link_padding`(4 cm),
+`hip_padding`(8 cm), `foot_padding`(0 cm)으로 형상 바깥 여유를 조절한다.
+몸통 박스 하단은 몸통 visual 아래쪽에 여유를 더한 위치이므로 배 아래 지형을 보존한다.
+RViz `SelfFilter`에서 실제 제거 영역을 확인할 수 있다. `/robot_data` 관절 측정이 없거나
+0.15초 이상 오래되면 지도 입력을 보류하며 `/elevation/self_filter_status`에 이유를 표시한다.
+변경 후 패키지를 다시 빌드하고 맵을 재시작해야 설치본과 기존 높이맵에 반영된다.
+형상 출처·재생성은 [모델 문서](b2_terrain_planner/model/README.md),
+설정 의미와 검증 범위는 [설계 문서](docs/design_notes.md#실기-자기-점군-필터)를 따른다.
 
 | 환경변수 | 기본값 | 용도 |
 | --- | --- | --- |

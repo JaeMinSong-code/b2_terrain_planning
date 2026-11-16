@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """독립된 센서 시계의 수신 시각 정렬과 원본 시각 모드를 검증한다."""
 from collections import deque
+import copy
+import json
 from pathlib import Path
+import struct
 from types import SimpleNamespace
 import sys
+import tempfile
 import time
 import unittest
 from unittest.mock import Mock, patch
@@ -207,19 +211,27 @@ class ElevationInputAdapterTest(unittest.TestCase):
 
 class SelfFilterTest(unittest.TestCase):
     def setUp(self):
-        from elevation_self_filter import FootKinematics, JointHistory
-        model = Path(__file__).resolve().parents[2] / 'model/unitree_b2/b2.urdf'
-        self.kinematics = FootKinematics(model)
+        from elevation_self_filter import JointHistory, RobotSelfFilter
+        self.model = Path(__file__).resolve().parents[2] / 'model/unitree_b2/b2.urdf'
+        self.geometry = self.model.with_name('self_filter_geometry.json')
+        self.robot_filter = RobotSelfFilter(
+            self.model, self.geometry, .04, .08, 0., [0., .08], .05)
+        self.kinematics = self.robot_filter.kinematics
         self.joints = np.tile(np.deg2rad([0., 44.30, -85.94]), (4, 1))
         self.nominal = self.kinematics.feet(self.joints)
         self.node = SimpleNamespace(
-            cfg={'self_filter.joint_max_age': .15,
-                 'self_filter.box_padding_xy': [0., .08],
-                 'self_filter.box_top_padding': .05}, nominal_feet=self.nominal,
-            foot_kinematics=self.kinematics, joint_history=JointHistory(),
+            cfg={'self_filter.joint_max_age': .15},
+            robot_filter=self.robot_filter, joint_history=JointHistory(),
             foot_radius=.032, filter_markers=Mock(), filter_status=Mock())
         self.node.publish_filter_markers = lambda *args: (
             adapter.ElevationInputAdapter.publish_filter_markers(self.node, *args))
+
+    def filter(self, points, joints=None):
+        if joints is None:
+            joints = self.joints
+        self.node.joint_history.append(100., joints)
+        return adapter.ElevationInputAdapter.filter_self_points(
+            self.node, points, np.zeros(3), np.array([0., 0., 0., 1.]), Time(sec=100))
 
     def test_urdf_nominal_and_moving_foot_fk(self):
         np.testing.assert_allclose(self.nominal[0], [.31661149, .19173, -.5120595], atol=1e-7)
@@ -241,15 +253,18 @@ class SelfFilterTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             measured_joints(message, ids)
 
-    def test_box_boundaries_swing_foot_and_ground(self):
-        from elevation_self_filter import keep_external_points
+    def test_oriented_box_boundaries_and_outside_are_distinct(self):
+        from elevation_self_filter import LinkBox, axis_rotation, keep_external_points
         lower, upper = np.array([-.34,-.19,-.51]), np.array([.32,.19,.17851])
-        foot = np.array([[.6,.3,-.4]])
-        points = np.array([[0,0,0], lower, upper, [0,0,-.55], [0,0,.2],
-                           [.6,.3,-.4], [.61,.3,-.4], [.65,.3,-.4], [.4,0,0]])
+        transform = np.eye(4)
+        transform[:3, :3] = axis_rotation([1., 2., 3.], .7)
+        transform[:3, 3] = [.5, -.4, .2]
+        box = LinkBox('test', lower, upper, transform)
+        local = np.array([[0,0,0], lower, upper, lower - .001, upper + .001])
+        points = local @ transform[:3, :3].T + transform[:3, 3]
         np.testing.assert_array_equal(
-            keep_external_points(points, lower, upper, foot, .032),
-            [False,False,False,True,True,False,False,True,True])
+            keep_external_points(points, [box], np.empty((0,3)), .032),
+            [False,False,False,True,True])
 
     def test_joint_time_alignment_and_expiration(self):
         history = self.node.joint_history
@@ -260,24 +275,46 @@ class SelfFilterTest(unittest.TestCase):
         self.assertIsNone(history.at(99.9, .15))
         self.assertIsNone(history.at(100.3, .15))
 
-    def test_expanded_box_covers_hips_and_antenna_preserves_outside(self):
-        sensor_p = np.array([.34218, 0., .17851])
-        lower = self.nominal.min(axis=0) - np.array([0., .08, 0.])
-        upper = self.nominal.max(axis=0) + np.array([0., .08, 0.])
-        upper[2] = .22851
-        body_points = np.array([
-            [.30, .25, 0.], [-.30, -.25, 0.], [0., 0., .22],
-            lower + 1e-9, upper - 1e-9,
-            [upper[0] + .001, 0., 0.], [0., upper[1] + .001, 0.],
-            [0., 0., upper[2] + .001], [0., 0., lower[2] - .001]])
-        sensor_points = body_points - sensor_p
-        output = adapter.ElevationInputAdapter.filter_self_points(
-            self.node, sensor_points, sensor_p, np.array([0., 0., 0., 1.]), Time(sec=100))
-        np.testing.assert_allclose(output, sensor_points[5:])
-        marker = self.node.filter_markers.publish.call_args.args[0].markers[0]
-        corners = np.array([[p.x, p.y, p.z] for p in marker.points])
-        np.testing.assert_allclose(corners.min(axis=0), lower)
-        np.testing.assert_allclose(corners.max(axis=0), upper)
+    def test_hip_overhang_and_upper_mount_removed_belly_terrain_preserved(self):
+        # x=.39는 예전 nominal 발 박스 앞면(.3166) 바깥이다.
+        points = np.array([[.39,.07,0.], [-.39,-.07,0.], [0.,0.,.22],
+                           [0.,.25,.2], [0.,0.,-.2], [0.,.15,-.3],
+                           [0.,0.,-.51], [0.,0.,-.55], [1.,1.,0.]])
+        np.testing.assert_allclose(self.filter(points), points[4:])
+        boxes, _ = self.robot_filter.regions(self.joints, .17851)
+        base = next(box for box in boxes if box.name == 'base_link')
+        self.assertAlmostEqual(base.lower[2], -.144984, places=6)
+        self.assertGreaterEqual(base.upper[2], .22851)
+
+    def test_all_visual_bounds_follow_moving_links(self):
+        from elevation_self_filter import keep_external_points
+        moved = self.joints + np.array([[.5,.3,-.2], [-.4,.2,.3],
+                                       [.3,-.4,.2], [-.2,.3,-.3]])
+        boxes, feet = self.robot_filter.regions(moved, .17851)
+        self.assertEqual(len(boxes), len(self.robot_filter.bounds))
+        for box in boxes:
+            with self.subTest(link=box.name):
+                # 다른 링크에 의존하지 않고 경계를 포함한 꼭짓점 전체를 제거한다.
+                keep = keep_external_points(box.corners(), [box], np.empty((0,3)), .032)
+                self.assertFalse(keep.any())
+                raw_lower, raw_upper = self.robot_filter.bounds[box.name]
+                self.assertTrue(np.all(box.lower <= raw_lower))
+                self.assertTrue(np.all(box.upper >= raw_upper))
+        self.assertFalse(keep_external_points(feet, boxes, feet, .032).any())
+
+    def test_moving_calf_does_not_erase_its_old_location(self):
+        from elevation_self_filter import keep_external_points
+        old_boxes, _ = self.robot_filter.regions(self.joints, .17851)
+        old = next(box for box in old_boxes if box.name == 'FL_calf')
+        moved = self.joints.copy()
+        moved[0, 0] = .7
+        boxes, _ = self.robot_filter.regions(moved, .17851)
+        calf = next(box for box in boxes if box.name == 'FL_calf')
+        local = (old.lower + old.upper) / 2
+        points = np.array([local @ old.transform[:3, :3].T + old.transform[:3, 3],
+                           local @ calf.transform[:3, :3].T + calf.transform[:3, 3]])
+        np.testing.assert_array_equal(
+            keep_external_points(points, [calf], np.empty((0,3)), .032), [True, False])
 
     def test_sensor_rotation_filter_and_marker_geometry(self):
         from elevation_self_filter import axis_rotation
@@ -293,22 +330,98 @@ class SelfFilterTest(unittest.TestCase):
             self.node, sensor_points, sensor_p, sensor_q, Time(sec=100))
         np.testing.assert_allclose(output, sensor_points[2:])
         markers = self.node.filter_markers.publish.call_args.args[0].markers
-        self.assertEqual(len(markers[0].points), 24)
+        link_markers = [m for m in markers if m.ns == 'self_filter_links']
+        self.assertTrue(all(len(m.points) == 24 for m in link_markers))
         self.assertTrue(all(m.header.frame_id == 'elevation_base' for m in markers))
         self.assertTrue(all(m.header.stamp == Time(sec=100) for m in markers))
-        self.assertAlmostEqual(markers[1].scale.x, .064)
-        self.assertAlmostEqual(markers[1].pose.position.y, feet[0,1])
+        foot_marker = next(m for m in markers if m.ns == 'self_filter_feet')
+        self.assertAlmostEqual(foot_marker.scale.x, .064)
+        self.assertAlmostEqual(foot_marker.pose.position.y, feet[0,1])
+        boxes, _ = self.robot_filter.regions(moved, sensor_p[2])
+        for box, marker in zip(boxes, link_markers):
+            self.assertEqual(box.name, marker.text)
+            corners = np.array([[p.x, p.y, p.z] for p in marker.points])
+            np.testing.assert_allclose(corners.min(axis=0), box.corners().min(axis=0))
+            np.testing.assert_allclose(corners.max(axis=0), box.corners().max(axis=0))
         self.assertIn('measured_feet=4/4', self.node.filter_status.publish.call_args.args[0].data)
 
-    def test_stale_joints_keep_box_and_delete_foot_markers(self):
+    def test_stale_joints_withhold_cloud_and_clear_markers(self):
         self.node.joint_history.append(99., self.joints)
         points = np.array([[0.,0.,0.], [1.,1.,-.55]])
-        output = adapter.ElevationInputAdapter.filter_self_points(
-            self.node, points, np.zeros(3), np.array([0.,0.,0.,1.]), Time(sec=100))
-        np.testing.assert_allclose(output, points[1:])
+        with self.assertRaisesRegex(ValueError, 'fresh measured joints'):
+            adapter.ElevationInputAdapter.filter_self_points(
+                self.node, points, np.zeros(3), np.array([0.,0.,0.,1.]), Time(sec=100))
         markers = self.node.filter_markers.publish.call_args.args[0].markers
-        self.assertTrue(all(m.action == adapter.Marker.DELETE for m in markers[1:]))
+        self.assertEqual(len(markers), 1)
+        self.assertEqual(markers[0].action, adapter.Marker.DELETEALL)
         self.assertIn('measured_feet=0/4', self.node.filter_status.publish.call_args.args[0].data)
+
+    def test_stale_joint_scan_expires_without_map_publication_and_recovers(self):
+        helper = ElevationInputAdapterTest()
+        node, cloud = helper.fixture()
+        node.cfg['self_filter.enabled'] = True
+        node.clouds[0] = (time.monotonic() - .5, Time(sec=100), cloud)
+        node.filter_self_points = lambda *args: (
+            adapter.ElevationInputAdapter.filter_self_points(self.node, *args))
+        helper.process(node)
+        self.assertFalse(node.clouds)
+        node.points_pub.publish.assert_not_called()
+        node.status.assert_called_with('dropped: self filter requires fresh measured joints')
+        self.node.joint_history.append(100., self.joints)
+        node.clouds.append((time.monotonic(), Time(sec=100), cloud))
+        helper.process(node)
+        node.points_pub.publish.assert_called_once()
+
+    def test_mismatched_geometry_and_invalid_padding_rejected(self):
+        from elevation_self_filter import RobotSelfFilter
+        document = json.loads(self.geometry.read_text())
+        wrong_hash = copy.deepcopy(document)
+        wrong_hash['urdf_sha256'] = 'wrong'
+        missing_link = copy.deepcopy(document)
+        del missing_link['links']['FL_hip']
+        invalid_bounds = copy.deepcopy(document)
+        invalid_bounds['links']['FL_hip']['lower'] = [float('nan'), 0., 0.]
+        with tempfile.TemporaryDirectory() as directory:
+            geometry = Path(directory) / 'bounds.json'
+            for invalid in (wrong_hash, missing_link, invalid_bounds):
+                geometry.write_text(json.dumps(invalid))
+                with self.assertRaises(ValueError):
+                    RobotSelfFilter(self.model, geometry, .04, .08, 0., [0., .08], .05)
+        for padding in (-.01, float('nan'), float('inf')):
+            with self.assertRaises(ValueError):
+                RobotSelfFilter(self.model, self.geometry, padding, .08, 0., [0., .08], .05)
+
+    def test_visual_extraction_applies_scale_origin_and_stl_formats(self):
+        from generate_self_filter_geometry import generate_geometry, mesh_vertices
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            mesh = directory / 'shape.obj'
+            mesh.write_text('v 0 0 0\nv 1 0 0\nv 0 1 1\n')
+            urdf = directory / 'test.urdf'
+            urdf.write_text('''<robot name="test"><link name="base_link"><visual>
+                <origin xyz="1 2 3" rpy="0 0 1.5707963267948966"/>
+                <geometry><mesh filename="/meshes/shape.obj" scale="2 3 4"/></geometry>
+                </visual></link></robot>''')
+            document = generate_geometry(urdf, directory, 'test-revision')
+            np.testing.assert_allclose(document['links']['base_link']['lower'], [-2.,2.,3.])
+            np.testing.assert_allclose(document['links']['base_link']['upper'], [1.,4.,7.])
+            self.assertEqual(len(document['mesh_sha256']['shape.obj']), 64)
+            binary = directory / 'binary.stl'
+            binary.write_bytes(b' ' * 80 + struct.pack('<I', 1)
+                               + struct.pack('<12fH', 0,0,1, 0,0,0, 1,0,0, 0,1,1, 0))
+            ascii_mesh = directory / 'ascii.stl'
+            ascii_mesh.write_text('solid t\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 1\nendsolid t\n')
+            np.testing.assert_array_equal(mesh_vertices(binary), mesh_vertices(mesh))
+            np.testing.assert_array_equal(mesh_vertices(ascii_mesh), mesh_vertices(mesh))
+
+    def test_yaml_padding_reaches_generated_real_configuration(self):
+        from generate_config import load_configs
+        path = self.model.parents[2] / 'config/b2_terrain.yaml'
+        configs = load_configs(path)
+        real = configs['elevation_input_real.yaml']['elevation_input_adapter']['ros__parameters']
+        self.assertEqual(real['self_filter.link_padding'], .04)
+        self.assertEqual(real['self_filter.hip_padding'], .08)
+        self.assertEqual(real['self_filter.foot_padding'], 0.)
 
     def test_entire_cloud_removed_does_not_publish_empty_map_input(self):
         helper = ElevationInputAdapterTest()

@@ -1,0 +1,507 @@
+{
+  "schema_version": 1,
+  "description": "URDF visual origin/scale를 적용한 링크 좌표 AABB; 런타임에서 링크와 함께 회전",
+  "source": "b2_deploy_ws/model/assets",
+  "source_revision": "761f5a72d84bab7430d3a1307b05370140ab9543",
+  "urdf_sha256": "dbe938d5afad98bce2aba9425e87fb2f8535836a978e745ba6d5b9ff1b16a49e",
+  "mesh_sha256": {
+    "base_link.obj": "5bd2e7c234ca56777c7170b89baf879dad84fc68683711920eb0ef8c6c3b264f",
+    "logo_left.obj": "0887aa24c5178af99fd95742a6177c5697f7f49eb9dd5862ca27867d66887bd2",
+    "logo_right.obj": "c94c9b364a612c91521fa65f82e51fc9b1720ca9ad16740ed49d3fa3dca448e9",
+    "unitree_ladar.obj": "e951dd0f9487e378a70f4f6bed7af1912fe56d5afae3acd8ae06c39474791cfe",
+    "f_dc_link.obj": "24993a575ae7dbaebf21c72fc11ee91d80eb65044d19bc1ca5dc26126a1501e9",
+    "r_dc_link.obj": "32629150f572e434cbd135de454aeaa14454871f5897fd865460b5b94d1356b7",
+    "fake_imu_link.STL": "13217752a70e3c1538ba834d2a8ef203d71e2a0ea9034d124232f3d08b03a08a",
+    "fake_head_Link.STL": "13217752a70e3c1538ba834d2a8ef203d71e2a0ea9034d124232f3d08b03a08a",
+    "fake_tail_link.STL": "13217752a70e3c1538ba834d2a8ef203d71e2a0ea9034d124232f3d08b03a08a",
+    "FL_hip.obj": "5e3942ae305c6f9f0fa074f9c92195345948bc953a5a40e7005656730133a41a",
+    "FL_thigh.obj": "b794d94f88310d331016855dcd91df3abdad965a81f668d25fcfc7cdcc85762b",
+    "FL_thigh_protect.obj": "96b7881bd5664640bfea00fa74419903639f128a39fb24d8fe20a56950e11be4",
+    "FL_calf.obj": "03919f68e467d21b8e36de50e43b0c55c7fe2577132f3d8f4a3565d05568f211",
+    "FL_foot.obj": "7d1d76d8ed55e3bae20dc8bc1cfdf1ca90453cee7ccab4764d31908b52249bf4",
+    "FR_hip.obj": "23b89b015a6c30bc8423a81d547ed41cfe0fa0d1d60f922c9dd8379139d22b83",
+    "FR_thigh.obj": "c7caaa7ec3b143dbcda8980bd440217f30340cce739990f6883a3569b0b18af9",
+    "FR_thigh_protect.obj": "9be071bbcac19c8c0d4063c7903b54fb3820e551180e297bee993e45362e1552",
+    "FR_calf.obj": "03919f68e467d21b8e36de50e43b0c55c7fe2577132f3d8f4a3565d05568f211",
+    "FR_foot.obj": "7d1d76d8ed55e3bae20dc8bc1cfdf1ca90453cee7ccab4764d31908b52249bf4",
+    "RL_hip.obj": "6e2879adc22ac042a5496cc34e4b33899629bba7551409694e63ac6000c553a0",
+    "RL_thigh.obj": "b794d94f88310d331016855dcd91df3abdad965a81f668d25fcfc7cdcc85762b",
+    "RL_thigh_protect.obj": "96b7881bd5664640bfea00fa74419903639f128a39fb24d8fe20a56950e11be4",
+    "RL_calf.obj": "03919f68e467d21b8e36de50e43b0c55c7fe2577132f3d8f4a3565d05568f211",
+    "RL_foot.obj": "7d1d76d8ed55e3bae20dc8bc1cfdf1ca90453cee7ccab4764d31908b52249bf4",
+    "RR_hip.obj": "8518c8bc919782381dce1dcc170e5d2c0621e8bf6de40d78ec98d8b48ba8eadf",
+    "RR_thigh.obj": "c7caaa7ec3b143dbcda8980bd440217f30340cce739990f6883a3569b0b18af9",
+    "RR_thigh_protect.obj": "9be071bbcac19c8c0d4063c7903b54fb3820e551180e297bee993e45362e1552",
+    "RR_calf.obj": "03919f68e467d21b8e36de50e43b0c55c7fe2577132f3d8f4a3565d05568f211",
+    "RR_foot.obj": "7d1d76d8ed55e3bae20dc8bc1cfdf1ca90453cee7ccab4764d31908b52249bf4",
+    "f_oc_link.obj": "f6e8e5851e3b3af7dc21f87cd28e20b23217d47e342d455a4db4ef40e87e7538",
+    "r_oc_link.obj": "c2448a40b0e697f827067ee8a3e0772b29aa48249da091b07311687253b9ca1a"
+  },
+  "links": {
+    "base_link": {
+      "lower": [
+        -0.42337,
+        -0.148929,
+        -0.104984
+      ],
+      "upper": [
+        0.43099,
+        0.148931,
+        0.242503
+      ],
+      "meshes": [
+        "base_link.obj"
+      ]
+    },
+    "logo_left_link": {
+      "lower": [
+        -0.156508,
+        0.132764,
+        0.012477
+      ],
+      "upper": [
+        0.156,
+        0.148215,
+        0.059583
+      ],
+      "meshes": [
+        "logo_left.obj"
+      ]
+    },
+    "logo_right_link": {
+      "lower": [
+        -0.156,
+        -0.148215,
+        0.012477
+      ],
+      "upper": [
+        0.156508,
+        -0.132764,
+        0.059583
+      ],
+      "meshes": [
+        "logo_right.obj"
+      ]
+    },
+    "lidar_link": {
+      "lower": [
+        -0.042873,
+        -0.05,
+        -0.036426
+      ],
+      "upper": [
+        0.057127,
+        0.05,
+        0.030574
+      ],
+      "meshes": [
+        "unitree_ladar.obj"
+      ]
+    },
+    "f_dc_link": {
+      "lower": [
+        -0.008471282354637732,
+        -0.026594431224230886,
+        -0.005972604799653003
+      ],
+      "upper": [
+        0.058328752926687495,
+        -0.008789529632479143,
+        -0.004886287948563217
+      ],
+      "meshes": [
+        "f_dc_link.obj"
+      ]
+    },
+    "r_dc_link": {
+      "lower": [
+        -0.008268849474307706,
+        -0.01952617190079675,
+        -0.0025502658852680216
+      ],
+      "upper": [
+        0.058531185804407485,
+        -0.0017212703090451198,
+        -0.001463238472368844
+      ],
+      "meshes": [
+        "r_dc_link.obj"
+      ]
+    },
+    "imu_link": {
+      "lower": [
+        -0.0002493784995749593,
+        -0.00024950667284429073,
+        -0.0002500000118743628
+      ],
+      "upper": [
+        0.0002493784995749593,
+        0.0002489940379746258,
+        0.0002500000118743628
+      ],
+      "meshes": [
+        "fake_imu_link.STL"
+      ]
+    },
+    "head_Link": {
+      "lower": [
+        -0.0002493784995749593,
+        -0.00024950667284429073,
+        -0.0002500000118743628
+      ],
+      "upper": [
+        0.0002493784995749593,
+        0.0002489940379746258,
+        0.0002500000118743628
+      ],
+      "meshes": [
+        "fake_head_Link.STL"
+      ]
+    },
+    "tail_link": {
+      "lower": [
+        -0.0002493784995749593,
+        -0.00024950667284429073,
+        -0.0002500000118743628
+      ],
+      "upper": [
+        0.0002493784995749593,
+        0.0002489940379746258,
+        0.0002500000118743628
+      ],
+      "meshes": [
+        "fake_tail_link.STL"
+      ]
+    },
+    "FL_hip": {
+      "lower": [
+        -0.09,
+        -0.063,
+        -0.063121
+      ],
+      "upper": [
+        0.059905,
+        0.053507,
+        0.063121
+      ],
+      "meshes": [
+        "FL_hip.obj"
+      ]
+    },
+    "FL_thigh": {
+      "lower": [
+        -0.061506,
+        -0.09904,
+        -0.37242
+      ],
+      "upper": [
+        0.061742,
+        0.028001,
+        0.061612
+      ],
+      "meshes": [
+        "FL_thigh.obj"
+      ]
+    },
+    "FL_thigh_protect": {
+      "lower": [
+        -0.068647,
+        -0.014461,
+        -0.37443
+      ],
+      "upper": [
+        0.069845,
+        0.037371,
+        0.06928
+      ],
+      "meshes": [
+        "FL_thigh_protect.obj"
+      ]
+    },
+    "FL_calf": {
+      "lower": [
+        -0.025211,
+        -0.027302,
+        -0.369978
+      ],
+      "upper": [
+        0.051532,
+        0.027698,
+        0.054493
+      ],
+      "meshes": [
+        "FL_calf.obj"
+      ]
+    },
+    "FL_foot": {
+      "lower": [
+        -0.034991,
+        -0.027302,
+        -0.03509000000000001
+      ],
+      "upper": [
+        0.029925,
+        0.027698,
+        0.02590899999999996
+      ],
+      "meshes": [
+        "FL_foot.obj"
+      ]
+    },
+    "FR_hip": {
+      "lower": [
+        -0.09,
+        -0.053507,
+        -0.063121
+      ],
+      "upper": [
+        0.059905,
+        0.062876,
+        0.063121
+      ],
+      "meshes": [
+        "FR_hip.obj"
+      ]
+    },
+    "FR_thigh": {
+      "lower": [
+        -0.061506,
+        -0.028001,
+        -0.372573
+      ],
+      "upper": [
+        0.061745,
+        0.09904,
+        0.061613
+      ],
+      "meshes": [
+        "FR_thigh.obj"
+      ]
+    },
+    "FR_thigh_protect": {
+      "lower": [
+        -0.068647,
+        -0.037371,
+        -0.37443
+      ],
+      "upper": [
+        0.069845,
+        0.014461,
+        0.069279
+      ],
+      "meshes": [
+        "FR_thigh_protect.obj"
+      ]
+    },
+    "FR_calf": {
+      "lower": [
+        -0.025211,
+        -0.027302,
+        -0.369978
+      ],
+      "upper": [
+        0.051532,
+        0.027698,
+        0.054493
+      ],
+      "meshes": [
+        "FR_calf.obj"
+      ]
+    },
+    "FR_foot": {
+      "lower": [
+        -0.034991,
+        -0.027302,
+        -0.03509000000000001
+      ],
+      "upper": [
+        0.029925,
+        0.027698,
+        0.02590899999999996
+      ],
+      "meshes": [
+        "FR_foot.obj"
+      ]
+    },
+    "RL_hip": {
+      "lower": [
+        -0.059905,
+        -0.063,
+        -0.063121
+      ],
+      "upper": [
+        0.09,
+        0.053507,
+        0.063121
+      ],
+      "meshes": [
+        "RL_hip.obj"
+      ]
+    },
+    "RL_thigh": {
+      "lower": [
+        -0.061506,
+        -0.09904,
+        -0.37242
+      ],
+      "upper": [
+        0.061742,
+        0.028001,
+        0.061612
+      ],
+      "meshes": [
+        "RL_thigh.obj"
+      ]
+    },
+    "RL_thigh_protect": {
+      "lower": [
+        -0.068647,
+        -0.014461,
+        -0.37443
+      ],
+      "upper": [
+        0.069845,
+        0.037371,
+        0.06928
+      ],
+      "meshes": [
+        "RL_thigh_protect.obj"
+      ]
+    },
+    "RL_calf": {
+      "lower": [
+        -0.025211,
+        -0.027302,
+        -0.369978
+      ],
+      "upper": [
+        0.051532,
+        0.027698,
+        0.054493
+      ],
+      "meshes": [
+        "RL_calf.obj"
+      ]
+    },
+    "RL_foot": {
+      "lower": [
+        -0.034991,
+        -0.027302,
+        -0.03509000000000001
+      ],
+      "upper": [
+        0.029925,
+        0.027698,
+        0.02590899999999996
+      ],
+      "meshes": [
+        "RL_foot.obj"
+      ]
+    },
+    "RR_hip": {
+      "lower": [
+        -0.059905,
+        -0.053507,
+        -0.063121
+      ],
+      "upper": [
+        0.09,
+        0.063,
+        0.063121
+      ],
+      "meshes": [
+        "RR_hip.obj"
+      ]
+    },
+    "RR_thigh": {
+      "lower": [
+        -0.061506,
+        -0.028001,
+        -0.372573
+      ],
+      "upper": [
+        0.061745,
+        0.09904,
+        0.061613
+      ],
+      "meshes": [
+        "RR_thigh.obj"
+      ]
+    },
+    "RR_thigh_protect": {
+      "lower": [
+        -0.068647,
+        -0.037371,
+        -0.37443
+      ],
+      "upper": [
+        0.069845,
+        0.014461,
+        0.069279
+      ],
+      "meshes": [
+        "RR_thigh_protect.obj"
+      ]
+    },
+    "RR_calf": {
+      "lower": [
+        -0.025211,
+        -0.027302,
+        -0.369978
+      ],
+      "upper": [
+        0.051532,
+        0.027698,
+        0.054493
+      ],
+      "meshes": [
+        "RR_calf.obj"
+      ]
+    },
+    "RR_foot": {
+      "lower": [
+        -0.034991,
+        -0.027302,
+        -0.03509000000000001
+      ],
+      "upper": [
+        0.029925,
+        0.027698,
+        0.02590899999999996
+      ],
+      "meshes": [
+        "RR_foot.obj"
+      ]
+    },
+    "f_oc_link": {
+      "lower": [
+        -0.017545540060821527,
+        -0.018298,
+        0.02952099058841734
+      ],
+      "upper": [
+        0.019049467285341803,
+        0.018298,
+        0.033521113787689516
+      ],
+      "meshes": [
+        "f_oc_link.obj"
+      ]
+    },
+    "r_oc_link": {
+      "lower": [
+        -0.018226496670727226,
+        -0.015297999999999999,
+        0.029269025276236482
+      ],
+      "upper": [
+        0.018368510675436107,
+        0.021297999999999997,
+        0.03326914671237019
+      ],
+      "meshes": [
+        "r_oc_link.obj"
+      ]
+    }
+  }
+}
