@@ -1290,7 +1290,7 @@ CuPy 실행 Python은 기본 `~/miniforge3/envs/elevation_map/bin/python`이며
 Python으로 실행한다. `PYTHONNOUSERSITE=1`로 사용자 NumPy 2.x가 Humble/conda의
 NumPy 1.x를 덮어쓰지 않게 한다. 맵 실행 전 CUDA 장치·커널·ROS 의존성을 확인한다.
 
-실기는 기본 `ROS_DOMAIN_ID=0`, `ROS_LOCALHOST_ONLY=0`이다. `INTERFACE`를 생략하면
+실기는 기본 `ROS_DOMAIN_ID=30`, `ROS_LOCALHOST_ONLY=0`이다. `INTERFACE`를 생략하면
 설치된 CycloneDDS를 우선 사용하고, 없으면 안내를 출력하고 FastDDS를 사용한다.
 이때 지정된 `RMW_IMPLEMENTATION`, `CYCLONEDDS_URI`, `ROS_LOCALHOST_ONLY`는 유지한다.
 B2에서 조사에 사용한 CycloneDDS 설정 경로는
@@ -1357,7 +1357,7 @@ LiDAR와 odom(`/dog_odom` 또는 통합 실행의 `/kf/odom`)을 각각 노트�
 ```bash
 source /opt/ros/humble/setup.bash
 source ~/ros2_ws/install/local_setup.bash
-export ROS_DOMAIN_ID=0 ROS_LOCALHOST_ONLY=0
+export ROS_DOMAIN_ID=30 ROS_LOCALHOST_ONLY=0
 export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 ELEVATION_NIC=enp3s0
 export CYCLONEDDS_URI="<CycloneDDS xmlns=\"https://cdds.io/config\"><Domain Id=\"any\"><General><Interfaces><NetworkInterface name=\"${ELEVATION_NIC}\"/></Interfaces></General></Domain></CycloneDDS>"
@@ -1402,7 +1402,7 @@ odometry child에서 `base_link`까지 필요한 TF를 대신하지 않는다.
 # 진단 셸의 사용자 XML 대신 INTERFACE로 구성할 때 중복 설정 제거
 unset CYCLONEDDS_URI
 export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
-export ROS_DOMAIN_ID=0 ROS_LOCALHOST_ONLY=0
+export ROS_DOMAIN_ID=30 ROS_LOCALHOST_ONLY=0
 MODE=real INTERFACE=enp3s0 RVIZ=1 ./scripts/run_elevation.sh
 
 # 실제 토픽·프레임 계약이 기본과 다르면 별도 입력 YAML 사용

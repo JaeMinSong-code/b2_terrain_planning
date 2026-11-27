@@ -4,9 +4,9 @@ from pathlib import Path
 
 from ament_index_python.packages import get_package_share_directory, get_package_prefix
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, OpaqueFunction, RegisterEventHandler, Shutdown
+from launch.actions import DeclareLaunchArgument, OpaqueFunction, RegisterEventHandler, Shutdown, SetEnvironmentVariable
 from launch.event_handlers import OnProcessExit
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, EnvironmentVariable
 from launch_ros.actions import Node
 
 
@@ -79,6 +79,7 @@ def generate_launch_description():
     defaults = dict(mode='real', start_sim='false', launch_rviz='false', input_config='',
                     rviz_config='', odom_topic='', cloud_topic='')
     return LaunchDescription([
+        SetEnvironmentVariable("ROS_DOMAIN_ID", EnvironmentVariable("ROS_DOMAIN_ID", default_value="30")),
         *[DeclareLaunchArgument(key, default_value=value) for key, value in defaults.items()],
         OpaqueFunction(function=launch_nodes),
     ])

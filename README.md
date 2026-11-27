@@ -3,6 +3,9 @@
 B2 센서·시뮬레이션 점군으로 elevation map을 만들고 TAMOLS 지형 계획을 실행한다.
 ROS 2 Humble과 맵용 CUDA·CuPy 환경이 필요하다. [의존성·환경 설정](docs/design_notes.md#빌드)
 
+맵 실행 스크립트와 launch의 ROS 도메인 기본값은 시뮬·실기 모두 30이며,
+명시한 `ROS_DOMAIN_ID`가 우선합니다. 외부 센서·제어기·ROS CLI도 같은 도메인을 사용하세요.
+
 ## 1. 빌드
 
 ### 최초 빌드 — 의존 패키지 포함

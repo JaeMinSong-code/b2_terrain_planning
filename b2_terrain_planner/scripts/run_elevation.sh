@@ -72,6 +72,8 @@ fi
 
 source "$(dirname "${BASH_SOURCE[0]}")/elevation_env.sh"
 
+export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-30}"
+
 # real 모드 네트워크(RMW/도메인/DDS) 구성은 sim에서는 건너뛴다.
 if [[ "$MODE" == real ]]; then
     if [[ -n "$INTERFACE" ]]; then
@@ -94,7 +96,6 @@ if [[ "$MODE" == real ]]; then
             echo '[정보] CycloneDDS 미설치: FastDDS 사용. 실기 네트워크 수신은 별도 확인하세요.'
         fi
     fi
-    export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-0}"
     export ROS_LOCALHOST_ONLY="${ROS_LOCALHOST_ONLY:-0}"
     echo "[맵 네트워크] ROS_DOMAIN_ID=$ROS_DOMAIN_ID ROS_LOCALHOST_ONLY=$ROS_LOCALHOST_ONLY"
     echo "[맵 네트워크] RMW_IMPLEMENTATION=$RMW_IMPLEMENTATION interface=${INTERFACE:-DDS 설정에 따름}"
