@@ -1,12 +1,11 @@
 /**
  * @file support_patch_test.cpp
  * @brief 접촉 지도 보정의 조회 가능성·높이·범위·접촉 마스크를 검증한다.
- * @version 0.0.6
+ * @version 0.0.7
+ * @update 2026-11-29: RESPLE 보정 좌표계에서 전역 지도 높이 이동을 제거함.
  * @update 2026-11-04: 접촉 셀의 최초 지도 좌표를 보존해 반복 재배치의 누적 이동을 방지함.
- * @update 2026-11-03: 제거한 SupportPatchHalfWidth 대신 반폭 상수를 직접 사용하도록 조정함.
  */
 #include "b2_terrain_planner/support_patch.h"
-#include "b2_terrain_planner/map_datum.h"
 
 #include <cmath>
 #include <iostream>
@@ -196,17 +195,16 @@ void RunFractionalMemory(double resolution) {
   Check(memory.ApplyTo(&changed_resolution) == 0,
         "resolution change retained old contacts");
 }
-// datum → 접촉 기억 → 실제 착지 후보/비용을 함께 거친다. 원점과 반경이 달라도
+// 접촉 기억 → 실제 착지 후보/비용을 함께 거친다. 원점과 반경이 달라도
 // 평지는 평지로 남고 발 목표만 지면 위 한 반경에 있어야 한다.
 void RunHeightContract() {
   for (double ground_z : {0.0, -0.28, 0.17}) {
     for (double radius : {0.032, 0.05}) {
       HeightMap map;
       map.origin = Eigen::Vector2d::Constant(-0.975);
-      map.heights = Eigen::MatrixXd::Constant(40, 40, ground_z + 0.01);
+      map.heights = Eigen::MatrixXd::Constant(40, 40, ground_z);
       map.valid = Eigen::ArrayXXi::Ones(40, 40);
       map.variance = Eigen::MatrixXd::Zero(40, 40);
-      ApplyDatumOffset(&map, -0.01);
       std::array<Eigen::Vector3d, 4> centers{};
       centers[0] << 0.0, 0.0, ground_z + radius;
       SupportPatchMemory memory;

@@ -81,7 +81,7 @@ GUI·RViz·지도·TAMOLS·시각화 TF를 함께 실행하고, 지도 입력은
 반환 `LocomotionPlan`도 입력 상태의 원본 stamp를 유지해 로봇 WBC가 같은 시계로 평가한다.
 RViz `MarkerArray`만 로컬 발행 시각을 사용한다. `TAMOLS_SOLVE.state_age`는 이 모드에서
 계산에 사용한 snapshot의 수신 후 나이이며, 시작 snapshot 나이를 새 발행 기한으로 쓰지 않는다.
-현재 최신 상태의 수신 만료 판정은 계산 시작·완료·접촉 기억·datum·기존 fallback에 일관되게 적용한다.
+현재 최신 상태의 수신 만료 판정은 계산 시작·완료·접촉 기억·기존 fallback에 일관되게 적용한다.
 실기 공개 실행기는 YAML 기본 `false`를 CLI의 `true`로 덮어쓰고, 시뮬은 원본 시각 모드를 유지한다.
 호스트 시계 변경이나 제약·계산 예산·추가 발행 거부 조건은 없다. 수신 시각 방식은 입력의
 전송 전 지연을 측정하지 않으며, 전송 지연 자체를 보정한 것으로 해석하지 않는다.
@@ -94,18 +94,15 @@ RViz `MarkerArray`만 로컬 발행 시각을 사용한다. `TAMOLS_SOLVE.state_
 명령 만료·수신 만료 후 복귀·계산 완료 시 최신 상태 만료·clock reset도 검증한다.
 격리 모의 입력 시험이며 실제 실기 RViz 화면·보행 성공을 의미하지 않는다.
 
-통합 WBC 설정은 전역 지면 오프셋과 작은 접촉 기억 패치를 planner 입력에 적용한다.
+통합 WBC 설정은 작은 접촉 기억 패치를 planner 입력에 적용한다.
 명령 전달 및 국소 지도 보정과 전체 폐루프 보행 성공은 별도로 검증한다.
-`/terrain_planner/elevation_map_corrected`는 실제 SQP 입력의 z 보정·접촉발 패치 적용 후
+`/terrain_planner/elevation_map_corrected`는 실제 SQP 입력의 접촉발 패치 적용 후
 지도를 최대 10 Hz로 발행한다(reliable/transient-local, 마지막 1개). 원본 지도 시각과
 좌표를 유지하며 `elevation`의 미관측 셀은 NaN이다. solve 완료 시 계산 지도
 `h`, `h_s1`, `h_s2`와 원본 마스크 `observed`를 함께 발행한다. 새 입력이 없으면 마지막 지도를 유지한다.
 비평지 sim `--tamols --rviz`의 기본 표시는 `RawElevationMap`이며,
 `CorrectedElevationMap`을 별도로 켜서 실제 SQP 입력과 비교한다.
-`map_datum_reanchor.enabled: true`, `support_patch.enabled: true`로 planner 입력에만
-전역 지면 오프셋과 반폭 0.025m 접촉 패치를 적용한다. CuPy raw 셀은 바꾸지 않는다.
-raw 진단에서 datum을 끄더라도 지도는 지면, 발 위치는 중심이라는 기준은 유지한다. CuPy 시작 초기화는
-`use_initializer_at_start: true`로 켜 로봇 아래 미관측 영역만 한 번 채운다. odom 추정기와 CuPy 내부 융합 설정은 바꾸지 않는다.
+지지 패치는 반폭 0.025 m, 수명 5초이며 원본 지도는 유지한다.
 sim `--tamols`는 원본·보정 지도와 발 상태·odom 전체 메시지를 deploy의
 `runtime_logs/map_history_*` rosbag으로 기록한다. 원본 지도 보정이나 보행 개선 자체를 뜻하지 않는다.
 아래의 GT/실기 센서 전용 맵 실행은 개별 진단용 경로다.
@@ -284,8 +281,8 @@ CuPy GridMap의 XY 중심도 연속 로봇 TF가 아닌 내부 격자 중심을 
 정수 셀로 이동하는 내부 배열에 연속 TF 중심을 붙이면 정적 지형 좌표가 흔들린다.
 
 발 링크 원점은 구 중심이다. 접촉 기록 때 반경을 한 번 빼고 기억을 재적용할 때는 빼지 않는다.
-보정 셀의 유효성은 1, 분산은 0이다. 원본 관측 지도에는 쓰지 않고, datum 오프셋을 적용한
-계획 입력 복사본 위에 접촉 기억을 덧씌운다. 따라서 발을 뗀 뒤에도 같은 셀이
+보정 셀의 유효성은 1, 분산은 0이다. 원본 관측 지도를 복사한
+계획 입력 위에 접촉 기억을 덧씌운다. 따라서 발을 뗀 뒤에도 같은 셀이
 TAMOLS와 RViz의 `CorrectedElevationMap`에 남는다. 그 밖의 관측 지형·미관측 영역은 보존한다.
 이는 시간에 따른 odom 드리프트나 원점 재설정을 추정해 보상하는 기능은 아니다.
 
@@ -575,9 +572,9 @@ RViz의 Fixed Frame과 연결되는 TF도 같은 좌표 계약에 맞춰야 한�
   착지 XYZ·착지 시각과 양 끝 p/v/a는 유지한다. 미관측 셀은 건너뛰며
   관측이 없거나 기본 여유가 충분하면 보정은 0이다. SQP 제약·발행 거부는 추가하지 않는다.
   `foot_radius=0.032` m는 구형 발 반경이며 착지 후보·비용·재사용, 패치·flat,
-  XY 조회 범위·Z 여유와 datum 보정에 공통 사용한다. planner·WBC URDF와 배포 MuJoCo XML의 구 중심은 foot 링크 원점이다.
+  XY 조회 범위·Z 여유에 공통 사용한다. planner·WBC URDF와 배포 MuJoCo XML의 구 중심은 foot 링크 원점이다.
   원통 반폭 설정은 제거했다. 기존 `swing_foot_radius`, `swing_foot_half_width`,
-  `map_datum_reanchor.contact_offset` 사용자 설정은 `foot_radius`로 통합한다.
+  발 크기 사용자 설정은 `foot_radius`로 통합한다.
   지도는 지면, 착지점·발 궤적은 중심으로 통일하며 아래 높이 기준 계약을 따른다.
   실행기는 20ms 위치 샘플을 선형 보간하므로 생성 곡선의 C2 연속성을 그대로
   보장하지 않는다. 실제 보행 추종은 별도 검증 대상이다. 이륙 전에는 재계획 입력의
@@ -692,9 +689,9 @@ TAMOLS 추종의 다음 스윙은 이륙 후에도 확인 지지발이 최소 �
   `committed_swing`, `occupied_fallback_current`를 구분한다. 초기화 출처이며 SQP가
   좌표를 그대로 유지했다는 뜻은 아니다. 보정을 생략한 발은 `not_refined`다.
 - `cells`는 실제 보간의 네 셀과 가중치다. `sensor_observed/sensor_height`는 접촉 기록
-  적용 전 센서 지도이고, `input_observed/input_height`는 높이 datum·접촉 기록을 반영한
+  적용 전 센서 지도이고, `input_observed/input_height`는 접촉 기록을 반영한
   solve 입력이다. `processed_height`는 inpainting/median 또는 virtual floor 처리 후다.
-  sensor 높이에 `datum_offset`을 더해야 solve 높이와 비교할 수 있다. `map_origin`은
+  sensor 높이와 solve 높이를 같은 odom 기준에서 비교한다. `map_origin`은
   (0,0) 셀 중심, `frame`은 착지 좌표계다. `map_valid`는 지도 내부 보간 영역 여부이며
   실제 관측·안전한 착지 판정이 아니다. `occlusion`은 solve 입력의 미관측 가중치다.
 - `candidate_cost_names/candidate_costs`는 후보 검색 점수이고,
@@ -738,7 +735,7 @@ line search와 제약 보정 시간을 구분한다. `line_search_seconds_inclus
 ROS의 `solver_diagnostic_directory` 기본값은 `/tmp/b2_sqp_diagnostics`이며 빈 문자열이면
 파일 저장을 끈다. 실행 시각 하위 디렉터리에서 실패 또는 100ms 이상 계산을 최대 32파일로
 순환 저장한다. 100ms는 진단 선별값으로 계산·계획 채택 제한을 복원하지 않는다.
-기록 대상은 실제 Solve 입력(높이 datum·접촉 기억 반영 후 지도 포함), Robot 파라미터,
+기록 대상은 실제 Solve 입력(접촉 기억 반영 후 지도 포함), Robot 파라미터,
 모든 Settings, 이전 성공해의 다항식·위상·margin·SeedContext, reference-prefix와 확정
 스윙 착지점, 각 시도의 상세 계측이다. ns는 정수, double은 17자리로 저장하며 URDF 내용도
 기록하여 변경된 URDF로의 재생을 거부한다. 파일은 계산 완료 알림 이후 별도 스레드에서
@@ -1197,7 +1194,6 @@ ROS callback의 후보 수신 승인이고 실제 실행 stamp는 `plan_stamp_ns
 | --- | --- | --- |
 | LiDAR 원본·보정·평탄화 GridMap, `HeightMap`, `TerrainModel::Sample` | 지면 Z | 지도에 발 반경을 더하지 않는다 |
 | `LocomotionState.foot_position`, FK/IK, 측정·계획 발 위치 | foot 링크 원점/발 중심 Z | ROS bridge·WBC에서 반경을 다시 적용하지 않는다 |
-| datum 재정착 | 지면 오프셋 | `발 중심 Z − 반경 − 원본 지면 Z` |
 | `SupportPatchMemory`, `ApplySupportPatches` | 입력은 발 중심, 저장은 지면 Z | 관측 기록 시 반경을 한 번 빼고 재적용 시 그대로 복사 |
 | `FlatElevationMap` | 지면 Z | 초기 보정·후속 추적 모두 지지발 중심에서 반경을 뺀다 |
 | `FindFoothold`, 착지 비용, `LandingHeight`, warm start | 발 중심 Z | 지면 조회값에 같은 반경을 한 번 더한다 |
@@ -1217,7 +1213,7 @@ WBC의 `support_foot_center_z_`도 지지발 중심 높이이며 지도 지면�
 이 계약은 기존 높이맵의 수직 반경 근사다. 경사면 법선상의 정확한 구 접촉점이나
 전신 충돌 모델을 추가한 것이 아니다. GIAC·WBC의 기존 발 기준 동역학 근사도 유지한다.
 
-수정 시에는 `terrain_planner_node.cpp`(datum/설정 전달), `support_patch.cpp`,
+수정 시에는 `terrain_planner_node.cpp`(설정 전달), `support_patch.cpp`,
 `flat_elevation_map.py`, `terrain.cpp`(후보/비용), `planner.cpp`(재사용),
 `swing_reference.h`, ROS 메시지·bridge, WBC, URDF/MuJoCo 형상을 함께 확인한다.
 설정 OFF로 혼합 기준을 숨기거나, 후처리에서 계획 Z만 옮겨 맞추지 않는다.

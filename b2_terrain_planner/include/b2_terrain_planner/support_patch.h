@@ -1,9 +1,9 @@
 /**
  * @file support_patch.h
  * @brief 작은 접촉 발 영역을 로컬 지도 안에 기억하고 계획 입력에 반영한다.
- * @version 0.0.5
+ * @version 0.0.6
+ * @update 2026-11-29: 제거된 KF z drift 대응 설명을 현재 수명 계약으로 바꿈.
  * @update 2026-11-04: 접촉 셀의 최초 지도 좌표를 보존해 반복 재배치의 누적 이동을 방지함.
- * @update 2026-11-03: 호출자 없는 SupportPatchHalfWidth shim을 제거함.
  */
 #pragma once
 
@@ -21,9 +21,8 @@ int ApplySupportPatches(HeightMap* map,
                         Eigen::MatrixXd* stamps = nullptr, double stamp_sec = 0.0,
                         double foot_radius = kDefaultFootRadius);
 // 관측 지도와 별개인 접촉 증거. 로컬 지도 이동 시 겹치는 셀만 유지한다.
-// KF odom z drift(~3mm/s) 때문에 오래된 패치는 옛 datum의 화석이 되어 현재
-// datum으로 정렬된 지도 위에 가짜 둔덕을 만든다(2026-10-29 10:27 로그, 4cm 섬).
-// 그래서 셀마다 관측 시각을 기록하고 적용 시 수명을 검사한다.
+// 오래된 접촉이 현재 지형을 덮지 않도록 셀마다 관측 시각을 기록하고
+// 적용 시 수명을 검사한다.
 class SupportPatchMemory {
  public:
   void Reset();

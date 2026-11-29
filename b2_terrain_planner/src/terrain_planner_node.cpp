@@ -1,9 +1,9 @@
 /**
  * @file terrain_planner_node.cpp
  * @brief elevation map + WBC 상태를 구독해 TAMOLS 계획을 LocomotionPlan으로 발행하는 ROS2 노드.
- * @version 0.0.63
+ * @version 0.0.64
+ * @update 2026-11-29: RESPLE 보정 좌표계에서 전역 지도 높이 이동을 제거함.
  * @update 2026-11-16: 실기 상태·명령의 수신 후 만료와 원본 계획 시각 보존을 분리함.
- * @update 2026-11-10: 발행 메시지의 위치·속도·가속도 벡터 대입을 공통 함수로 정리함.
  *
  * 모든 계산은 odom 프레임에서 수행한다. 발행 궤적(몸통/네 발)은 WBC 추종 모드가 소비한다.
  * 공통 센서 기반 CoM/발 상태를 초기 조건으로 사용하고 입력 만료를 검사한다.
@@ -12,7 +12,6 @@
 #include "b2_terrain_planner/solver_diagnostics.h"
 #include "b2_terrain_planner/robot_model.h"
 #include "b2_terrain_planner/support_patch.h"
-#include "b2_terrain_planner/map_datum.h"
 #include "b2_terrain_planner/swing_reference.h"
 #include "b2_terrain_planner/committed_swing.h"
 
@@ -142,7 +141,7 @@ class TerrainPlannerNode : public rclcpp::Node {
         throw std::invalid_argument("step_swing distances must be finite and positive");
       }
     }
-    // 구형 발 반경은 착지·패치·스윙·datum의 중심-지면 변환에 공통 사용한다.
+    // 구형 발 반경은 착지·패치·스윙의 중심-지면 변환에 공통 사용한다.
     swing_terrain_clearance_ = declare_parameter<double>("swing_terrain_clearance", 0.03);
     foot_radius_ = declare_parameter<double>("foot_radius", kDefaultFootRadius);
     settings_.terrain.foot_radius = foot_radius_;
@@ -157,17 +156,7 @@ class TerrainPlannerNode : public rclcpp::Node {
     if (std::isnan(support_patch_max_age_sec_) || support_patch_max_age_sec_ <= 0) {
       throw std::invalid_argument("support_patch.max_age_sec must be positive");
     }
-    // 지도 z 기준(datum) 재정착: 확인 지지발 기준으로 지도 전체를 수직 이동해 odom z
-    // 드리프트를 상쇄한다. 지형 상대 모양은 보존하고(평탄화 아님) 전역 오프셋만 적용한다.
-    // 오프셋은 지도 갱신 틱에만 변하고 solve 사이에는 상수다(line search 안정).
-    map_datum_reanchor_enabled_ =
-        declare_parameter<bool>("map_datum_reanchor.enabled", false);
-    map_datum_max_rate_ =
-        declare_parameter<double>("map_datum_reanchor.max_rate_mps", 0.01);
-    if (!std::isfinite(map_datum_max_rate_) || map_datum_max_rate_ <= 0 ||
-        !std::isfinite(foot_radius_)) {
-      throw std::invalid_argument("invalid map_datum_reanchor parameters");
-    }
+    if (!std::isfinite(foot_radius_)) throw std::invalid_argument("invalid foot_radius");
     const auto cmd = declare_parameter<std::vector<double>>(
         "command", std::vector<double>{0.1, 0.0, 0.0});
     if (cmd.size() != 3) throw std::invalid_argument("command must have three components");
@@ -264,7 +253,6 @@ class TerrainPlannerNode : public rclcpp::Node {
     std::uint64_t generation = 0;
     bool touchdown_stop = false;
     std::optional<HeightMap> swing_terrain;
-    double diagnostic_datum_offset = 0.0;
     std::optional<std::chrono::steady_clock::time_point> state_receive_time;
   };
 
@@ -536,7 +524,6 @@ class TerrainPlannerNode : public rclcpp::Node {
     out << ",\"foothold_diagnostics\":{\"schema_version\":1,\"enabled\":"
         << settings_.foothold_diagnostics << ",\"frame\":" << std::quoted(input.frame)
         << ",\"map_stamp_ns\":" << rclcpp::Time(pending.map_stamp).nanoseconds()
-        << ",\"datum_offset\":" << number(pending.diagnostic_datum_offset)
         << ",\"capture_seconds\":" << number(result.foothold_diagnostic_seconds);
     if (input.terrain) {
       out << ",\"map_origin\":[" << number(input.terrain->origin.x()) << ','
@@ -623,7 +610,7 @@ class TerrainPlannerNode : public rclcpp::Node {
             else out << "null";
             out << ",\"sensor_height\":";
             if (sensor_observed) {
-              out << number(pending.swing_terrain->heights(row, col) - pending.diagnostic_datum_offset);
+              out << number(pending.swing_terrain->heights(row, col));
             } else out << "null";
             out << '}';
           }
@@ -759,47 +746,6 @@ class TerrainPlannerNode : public rclcpp::Node {
     return -1;
   }
 
-  // xy(odom)에서 관측된 지도 높이를 최근접 셀로 읽는다. 미관측/범위 밖이면 false.
-  // datum 재정착 오프셋 추정 전용(보간은 불필요, 관측 셀 하나면 충분).
-  static bool SampleMapHeight(const HeightMap& hm, const Eigen::Vector2d& xy, double* out) {
-    const Eigen::Vector2d idx = (xy - hm.origin) / hm.resolution;
-    const int col = static_cast<int>(std::lround(idx.x()));
-    const int row = static_cast<int>(std::lround(idx.y()));
-    if (row < 0 || col < 0 || row >= hm.heights.rows() || col >= hm.heights.cols()) return false;
-    if (hm.valid(row, col) == 0 || !std::isfinite(hm.heights(row, col))) return false;
-    *out = hm.heights(row, col);
-    return true;
-  }
-
-  // 확인 지지발(confirmed∧estimated)에서 median(foot_z − 지도높이 − 접촉 오프셋)을
-  // 변화율 제한으로 추적한다. 지도 갱신 틱(OnMap)에만 호출해 solve 사이에는 오프셋이
-  // 상수가 되게 한다. 적용은 solve 입력 복사본에만 하므로 저장 지도는 오염되지 않는다.
-  void UpdateMapDatum() {
-    if (!map_datum_reanchor_enabled_ || !terrain_ || !state_ ||
-        !StateFresh()) {
-      return;
-    }
-    std::vector<double> diffs;
-    for (int leg = 0; leg < 4; ++leg) {
-      if (!(state_->contact_confirmed[leg] && state_->contact_estimated[leg])) continue;
-      const auto& foot = state_->foot_position[leg];
-      double mh;
-      if (SampleMapHeight(*terrain_, Eigen::Vector2d(foot.x, foot.y), &mh)) {
-        diffs.push_back(FootCenterToGroundZ(foot.z, foot_radius_) - mh);
-      }
-    }
-    const std::int64_t stamp_ns = rclcpp::Time(map_stamp_).nanoseconds();
-    double dt = 0.1;
-    if (map_datum_stamp_ns_ != 0 && stamp_ns > map_datum_stamp_ns_) {
-      dt = std::min(0.5, (stamp_ns - map_datum_stamp_ns_) * 1e-9);
-    }
-    map_datum_stamp_ns_ = stamp_ns;
-    UpdateDatumOffset(&map_datum_, diffs, dt, map_datum_max_rate_);
-    RCLCPP_DEBUG_THROTTLE(get_logger(), *get_clock(), 5000,
-                        "Map datum re-anchor: offset %.4f m (planner input only)",
-                        map_datum_.offset);
-  }
-
   void RememberSupportContacts() {
     if (!support_patch_enabled_ || !terrain_ || !state_ ||
         !StateFresh()) return;
@@ -872,7 +818,6 @@ class TerrainPlannerNode : public rclcpp::Node {
       RememberSupportContacts();
     }
     map_stamp_ = msg.header.stamp;
-    UpdateMapDatum();
   }
 
   // 실제 SQP 입력을 표시한다. 원본 시각을 보존하고 미관측 셀은 NaN으로 유지한다.
@@ -1273,13 +1218,8 @@ class TerrainPlannerNode : public rclcpp::Node {
       const auto& foot = state.foot_position[leg];
       input.feet.row(leg) << foot.x, foot.y, foot.z;
     }
-    // 지도 틱에서 추적한 datum 오프셋을 solve 입력 복사본에만 적용한다(지형 모양 보존).
-    if (map_datum_reanchor_enabled_ && input.terrain) {
-      ApplyDatumOffset(&*input.terrain, map_datum_.offset);
-    }
     const auto swing_terrain = input.terrain;
     if (support_patch_enabled_ && input.terrain) {
-      // 수명 초과 패치는 옛 KF datum의 화석이라 적용하지 않는다(가짜 둔덕 방지).
       const int count = support_patch_memory_.ApplyTo(
           &*input.terrain, rclcpp::Time(state.header.stamp).seconds(),
           support_patch_max_age_sec_);
@@ -1299,7 +1239,6 @@ class TerrainPlannerNode : public rclcpp::Node {
     pending_solve_ = PendingSolve{input, state, map_stamp_, generation_,
                                   touchdown_stop_, swing_terrain};
     pending_solve_->state_receive_time = state_receive_time_;
-    if (map_datum_reanchor_enabled_) pending_solve_->diagnostic_datum_offset = map_datum_.offset;
     ++attempt_seq_;
     solve_state_stamp_ns_ = stamp_ns;
     solve_start_ns_ = now().nanoseconds();
@@ -1743,10 +1682,6 @@ class TerrainPlannerNode : public rclcpp::Node {
   double support_patch_half_width_ = 0.025;
   double support_patch_max_age_sec_ = 2.0;
   SupportPatchMemory support_patch_memory_;
-  bool map_datum_reanchor_enabled_ = false;
-  double map_datum_max_rate_ = 0.01;
-  DatumOffsetState map_datum_;
-  std::int64_t map_datum_stamp_ns_ = 0;
   bool use_receive_time_ = false;
   double state_max_age_ = 0.25, map_max_age_ = 1.0;
 

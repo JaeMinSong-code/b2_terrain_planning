@@ -1,9 +1,9 @@
 /**
  * @file support_patch.cpp
  * @brief 좁은 접촉 영역의 높이를 로컬 지도에 기억하고 입력 복사본에 적용한다.
- * @version 0.0.5
+ * @version 0.0.6
+ * @update 2026-11-29: 제거된 KF z drift 대응 설명을 현재 수명 계약으로 바꿈.
  * @update 2026-11-04: 접촉 셀의 최초 지도 좌표를 보존해 반복 재배치의 누적 이동을 방지함.
- * @update 2026-11-03: 호출자 없는 SupportPatchHalfWidth shim을 제거함.
  */
 #include "b2_terrain_planner/support_patch.h"
 
@@ -151,7 +151,7 @@ int SupportPatchMemory::ApplyTo(HeightMap* map, double now_sec, double max_age_s
   for (int row = 0; row < map->heights.rows(); ++row) {
     for (int col = 0; col < map->heights.cols(); ++col) {
       if (!memory_->valid(row, col)) continue;
-      // 옛 datum으로 기록된 화석 패치는 적용하지 않는다(수명 초과).
+      // 수명을 넘긴 접촉 패치는 적용하지 않는다.
       if (now_sec - stamps_(row, col) > max_age_sec) continue;
       map->heights(row, col) = memory_->heights(row, col);
       map->variance(row, col) = 0.0;
