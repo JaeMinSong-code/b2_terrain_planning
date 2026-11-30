@@ -377,7 +377,10 @@ RViz 화면 설정은 기존 `.rviz` 파일에서 관리한다.
 CPU 계획기에는 CMake, C++17, Eigen3, yaml-cpp, LAPACK(LP64), pkg-config, tinyxml2,
 RBDL 및 URDF reader, **OSQP 0.6.x double-precision C API(PROFILING 포함)**가 필요하다.
 설정 파일 생성에는 Python 3와 PyYAML(`python3-yaml`)이 필요하다.
-기존 환경의 기준은 OSQP 0.6.3, RBDL 3.3.1, tinyxml2 9.0.0이다.
+OSQP 0.6.3과 RBDL 3.3.1은 형제 `b2_deploy_ws/cmake/B2Dependencies.cmake`가
+빌드·설치하며 제어기와 같은 native 설치본을 사용한다. 소스 위치 기본값은
+`../../b2_deploy_ws`이며 `B2_DEPLOY_ROOT`로 지정할 수 있다. OSQP 최초 준비에는
+공식 릴리스 다운로드가 필요하며 SHA256을 고정한다. tinyxml2 기준은 9.0.0이다.
 OSQP 1.x는 C API가 달라 직접 호환되지 않는다.
 
 ```bash
@@ -388,8 +391,8 @@ cmake --build /tmp/b2-terrain-cpu-build -j2
 ```
 
 ROS 맵·상위 계획은 같은 워크스페이스에서 `colcon`으로 빌드한다.
-`b2_deploy_ws/scripts/build.sh --elevation` 또는 `--tamols`도 같은 경로로 직접
-`colcon`을 호출한다. `--all`은 제어기·맵 패키지를 함께 빌드한 뒤 GUI를 빌드한다.
+`b2_deploy_ws/scripts/b2/b2_build.sh --elevation` 또는 `--tamols`도 같은 CMake로
+`colcon`을 호출한다. `--all`은 제어기·맵·GUI·RESPLE를 함께 빌드한다.
 맵·제어기·TAMOLS 실행기는 모두 `~/ros2_ws/install`을 사용한다.
 
 ```bash
@@ -403,8 +406,8 @@ ctest --test-dir build/b2_terrain_planner --output-on-failure
 ```
 
 CPU 빌드와 실행에는 ROS·GPU·CasADi·IPOPT가 필요하지 않다.
-OSQP 위치는 CMake의 `OSQP_INCLUDE_DIR`, `OSQP_LIBRARY`,
-RBDL 위치는 `RBDL_DIR` 또는 `CUSTOM_RBDL_PATH`로 지정할 수 있다.
+외부 라이브러리의 출력 위치는 공통 CMake의 `B2_NATIVE_BUILD_DIR`, `B2_NATIVE_PREFIX`로 지정한다.
+소비 패키지가 각자 시스템 OSQP·RBDL 설치본을 선택하지 않는다.
 
 ROS 빌드는 같은 워크스페이스의 `elevation_mapping_cupy`와 `ros2_numpy`도 사용한다.
 맵 실행에는 NVIDIA GPU·CUDA·CuPy와 해당 Python 환경이 필요하다.

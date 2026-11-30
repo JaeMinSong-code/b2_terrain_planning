@@ -10,13 +10,13 @@ ROS 2 Humble과 맵용 CUDA·CuPy 환경이 필요하다. [의존성·환경 설
 
 ### 최초 빌드 — 의존 패키지 포함
 
+형제 `b2_deploy_ws`와 같은 `src`에 두고 [공통 의존성](../b2_deploy_ws/README.md)을 준비합니다.
+RBDL·OSQP는 공통 CMake가 자동 빌드하며 제어기와 같은 설치본을 사용합니다.
+
 ```bash
 cd ~/ros2_ws
 source /opt/ros/humble/setup.bash
-colcon build --base-paths src \
-  --packages-up-to b2_terrain_planner elevation_map_msgs elevation_mapping_cupy ros2_numpy \
-  --executor sequential \
-  --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DPython3_EXECUTABLE=/usr/bin/python3
+colcon build
 ```
 
 ### 코드·설정 변경 후 — 이 패키지만 재빌드

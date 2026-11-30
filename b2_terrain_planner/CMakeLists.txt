@@ -1,5 +1,8 @@
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.18)
 project(b2_terrain_planner LANGUAGES C CXX)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -22,7 +25,10 @@ find_package(yaml-cpp REQUIRED)
 find_package(Threads REQUIRED)
 set(BLA_SIZEOF_INTEGER 4)
 find_package(LAPACK REQUIRED)
-find_package(RBDL REQUIRED COMPONENTS URDFREADER)
+# 형제 저장소의 원본 라이브러리와 공통 빌드 설정을 사용한다.
+set(B2_DEPLOY_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../b2_deploy_ws" CACHE PATH "B2 sources")
+include("${B2_DEPLOY_ROOT}/cmake/B2Dependencies.cmake")
+b2_use_dynamics()
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(TINYXML2 REQUIRED IMPORTED_TARGET tinyxml2)
 if(NOT RBDL_URDFREADER_FOUND)
@@ -61,7 +67,7 @@ target_link_libraries(tamols_solve PRIVATE tamols_sqp yaml-cpp)
 target_compile_definitions(tamols_solve PRIVATE
     B2_BUILD_MODEL_PATH="${CMAKE_CURRENT_SOURCE_DIR}/model/unitree_b2/b2.urdf")
 set_target_properties(tamols_solve PROPERTIES INSTALL_RPATH "$ORIGIN/..")
-set_target_properties(tamols_sqp PROPERTIES INSTALL_RPATH "$ORIGIN")
+set_target_properties(tamols_sqp PROPERTIES INSTALL_RPATH "$ORIGIN;${B2_NATIVE_PREFIX}/lib")
 install(TARGETS tamols_sqp tamols_kernels
     EXPORT export_${PROJECT_NAME}
     LIBRARY DESTINATION lib

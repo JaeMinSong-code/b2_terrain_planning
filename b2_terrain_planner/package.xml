@@ -11,9 +11,11 @@
   <depend>eigen</depend>
   <depend>liblapack-dev</depend>
   <depend>yaml-cpp</depend>
-  <depend>rbdl</depend>
+  <depend>urdfdom</depend>
+  <depend>urdfdom_headers</depend>
+  <buildtool_depend>pkg-config</buildtool_depend>
   <depend>tinyxml2</depend>
-  <!-- OSQP 0.6.3 C ABI는 README의 시스템 의존성 절차로 준비한다. -->
+  <!-- RBDL·OSQP는 형제 b2_deploy_ws의 공통 CMake가 빌드한다. -->
   <!-- C++ 플래너 ROS 노드 + LocomotionPlan 메시지 생성. -->
   <depend>rclcpp</depend>
   <depend>nav_msgs</depend>
