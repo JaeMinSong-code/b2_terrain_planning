@@ -350,7 +350,7 @@ b2_terrain_planning/
 `b2_terrain_planner/development/tests/`에 유지하고, 변경 이력은 Git에서 관리한다.
 `development/`에는 생성기·빌드에 필요한 생성 소스·검증 소스를 모으며 임시 파일을 보관하지 않는다.
 작업 규칙은 저장소 루트의 `AGENTS.md` 하나에서 관리한다.
-ROS 빌드·설치·로그는 워크스페이스의 `build/`, `install/`, `log/`를 사용한다.
+ROS 빌드·설치·로그는 워크스페이스의 `build/`, `install/`, `log/` 아래 `b2_sim`을 사용한다.
 CPU 단독 시험은 `/tmp`에 빌드한다. 저장소 내부에 별도 빌드·설치 경로를 만들지 않는다.
 
 ### 설정
@@ -477,7 +477,7 @@ MODE=real INTERFACE=enp3s0 RVIZ=1 ./b2_terrain_planner/scripts/run_elevation.sh
 
 ```bash
 source /opt/ros/humble/setup.bash
-source ~/ros2_ws/install/local_setup.bash
+source ~/ros2_ws/install/b2_sim/local_setup.bash
 ros2 run b2_terrain_planner terrain_planner_node --ros-args \
   -p state_topic:=/robot/locomotion_state -p state_frame:=odom -p frame:=elevation_odom
 ```
@@ -668,7 +668,7 @@ MuJoCo 지형 폐루프 보행 성공을 의미하지 않는다. 온보드 배�
 # 별도 ROS domain에서 실행: 실제 WBC에 연결하지 않는 합성 상태/지도 시험
 ROS_DOMAIN_ID=174 RMW_IMPLEMENTATION=rmw_fastrtps_cpp \
   /usr/bin/python3 src/b2_terrain_planning/b2_terrain_planner/development/tests/locomotion_state_ros_test.py \
-  install/b2_terrain_planner/lib/b2_terrain_planner/terrain_planner_node
+  install/b2_sim/b2_terrain_planner/lib/b2_terrain_planner/terrain_planner_node
 ```
 
 외부 계획 추종은 WBC 착지 확인에 따라 보행 시간을 정지·재개한다. `LocomotionState/Plan`의 보행 시간 필드를 추가했으므로 두 패키지 재빌드 후 양쪽 실행기를 재시작해야 한다. 평지 폐루프 안정성 검증 결과는 각 패키지 운영 문서를 참조한다.
@@ -1276,7 +1276,7 @@ MODE=real RVIZ=1 INPUT_CONFIG=/absolute/path/b2_sensor_input.yaml ./scripts/run_
 지도 실행기의 `START_SIM=1`은 선택한 workspace install의 `b2_deploy` 실행파일을 찾는다.
 GT 지도 단독 진단에서만 사용하며 WBC 보행은 두 역할 실행기를 사용한다.
 
-ROS 산출물은 워크스페이스의 `build/`, `install/`, `log/`에 저장한다.
+ROS 산출물은 워크스페이스의 `build/`, `install/`, `log/` 아래 `b2_sim`에 저장한다.
 맵·planner 전용 빌드 wrapper와 별도 맵 설치 경로는 사용하지 않는다.
 `PKIRO_SIM_EXECUTABLE`로 진단용 실행파일을 명시할 수 있다.
 
@@ -1355,7 +1355,7 @@ LiDAR와 odom(`/dog_odom` 또는 통합 실행의 `/kf/odom`)을 각각 노트�
 
 ```bash
 source /opt/ros/humble/setup.bash
-source ~/ros2_ws/install/local_setup.bash
+source ~/ros2_ws/install/b2_sim/local_setup.bash
 export ROS_DOMAIN_ID=30 ROS_LOCALHOST_ONLY=0
 export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 ELEVATION_NIC=enp3s0
@@ -1706,7 +1706,7 @@ domain 187은 폐루프 진단 전용이다.
 ```bash
 cd ~/ros2_ws
 source /opt/ros/humble/setup.bash
-source install/local_setup.bash
+source install/b2_sim/local_setup.bash
 export ROS_LOCALHOST_ONLY=1 RMW_IMPLEMENTATION=rmw_fastrtps_cpp
 export ROS_LOG_DIR=/tmp/b2-flat-ros
 

@@ -11,22 +11,23 @@ ROS 2 Humble과 맵용 CUDA·CuPy 환경이 필요하다. [의존성·환경 설
 ### 최초 빌드 — 의존 패키지 포함
 
 형제 `b2_deploy_ws`와 같은 `src`에 두고 [공통 의존성](../b2_deploy_ws/README.md)을 준비합니다.
-RBDL·OSQP는 공통 CMake가 자동 빌드하며 제어기와 같은 설치본을 사용합니다.
+RBDL·OSQP는 workspace의 `scripts/setup.sh`가 설치하며 제어기와 같은 설치본을 사용합니다.
 
 ```bash
 cd ~/ros2_ws
-source /opt/ros/humble/setup.bash
-colcon build
+./src/b2_deploy_ws/scripts/b2/b2_build.sh --tamols
 ```
+
+산출물은 workspace의 `build`·`install`·`log` 아래 `b2_sim`에 생깁니다.
 
 ### 코드·설정 변경 후 — 이 패키지만 재빌드
 
 ```bash
 cd ~/ros2_ws
 source /opt/ros/humble/setup.bash
-source install/local_setup.bash
-colcon build --base-paths src --packages-select b2_terrain_planner \
-  --executor sequential \
+source install/b2_sim/local_setup.bash
+colcon --log-base log/b2_sim build --build-base build/b2_sim --install-base install/b2_sim \
+  --base-paths src --packages-select b2_terrain_planner --executor sequential \
   --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DPython3_EXECUTABLE=/usr/bin/python3
 ```
 
@@ -58,9 +59,9 @@ MODE=sim RVIZ=1 ./b2_terrain_planner/scripts/run_elevation.sh
 
 ```bash
 source /opt/ros/humble/setup.bash
-source ~/ros2_ws/install/local_setup.bash
+source ~/ros2_ws/install/b2_sim/local_setup.bash
 ros2 run b2_terrain_planner terrain_planner_node --ros-args \
-  --params-file ~/ros2_ws/install/b2_terrain_planner/share/b2_terrain_planner/config/terrain_planner_wbc.yaml \
+  --params-file ~/ros2_ws/install/b2_sim/b2_terrain_planner/share/b2_terrain_planner/config/terrain_planner_wbc.yaml \
   -p use_receive_time:=true
 ```
 
