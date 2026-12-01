@@ -1,9 +1,9 @@
 /**
  * @file terrain_planner_node.cpp
  * @brief elevation map + WBC 상태를 구독해 TAMOLS 계획을 LocomotionPlan으로 발행하는 ROS2 노드.
- * @version 0.0.67
+ * @version 0.0.68
+ * @update 2026-12-01: 유지 계획과 착지 정지를 WBC 보행 시계가 실제로 멈춘 경우로 한정함.
  * @update 2026-12-01: 방금 발행한 계획을 부모로 예측해 채택 소식 전에 다음 계산을 이어 붙임.
- * @update 2026-12-01: 연속 계산 실패 시 직전 성공해 초기 추정을 빼고 계산하게 함.
  *
  * 모든 계산은 odom 프레임에서 수행한다. 발행 궤적(몸통/네 발)은 WBC 추종 모드가 소비한다.
  * 공통 센서 기반 CoM/발 상태를 초기 조건으로 사용하고 입력 만료를 검사한다.
@@ -347,7 +347,9 @@ class TerrainPlannerNode : public rclcpp::Node {
   bool UpdateTouchdownStop(const State& state) {
     const bool was_stopping = touchdown_stop_;
     touchdown_stop_ = false;
-    if (state.gait_clock_valid && state.body_clock_valid) {
+    // WBC는 스윙 종료 뒤 네 발 지지 구간 동안 착지 확인을 기다리며 계속 걷는다.
+    // 다음 이륙 경계에서 실제로 멈췄을 때만 속도 목표를 0으로 낮춘다.
+    if (state.gait_clock_valid && state.body_clock_valid && state.gait_paused) {
       const auto phases = MakeHorizon(state.gait_time, robot_.period, robot_.duty);
       for (int leg = 0; leg < 4; ++leg) {
         if (phases.front().contacts[leg] && !state.contact_confirmed[leg]) {
@@ -1205,6 +1207,11 @@ class TerrainPlannerNode : public rclcpp::Node {
       for (int leg = 0; leg < 4; ++leg) {
         supports[leg] = state.contact_confirmed[leg];
         if (nominal.front().contacts[leg] && !supports[leg]) missing_support = true;
+      }
+      // 몸통 시각을 제공하는 WBC가 아직 걷고 있으면 스윙을 마친 발은 곧 닿을 지지로 보고
+      // 예정 접촉 순서대로 계획한다. WBC가 이륙 경계에서 멈춘 뒤에만 유지 계획으로 바꾼다.
+      if (missing_support && state.body_clock_valid && !state.gait_paused) {
+        missing_support = false;
       }
       if (missing_support) {
         if (!state.body_clock_valid) {

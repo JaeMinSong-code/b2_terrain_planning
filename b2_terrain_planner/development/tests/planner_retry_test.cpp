@@ -1,9 +1,9 @@
 /**
  * @file planner_retry_test.cpp
  * @brief 지연·실패를 주입해 비동기 재계획과 성공해 보존 및 발행 차단을 검증한다.
- * @version 0.0.30
+ * @version 0.0.31
+ * @update 2026-12-01: 착지 정지가 WBC 보행 시계 정지 중에만 걸리는 계약으로 기대값을 바꿈.
  * @update 2026-11-16: 양방향 시계 차이·수신 만료·중복 입력·원본 계획 ID 보존을 검증함.
- * @update 2026-11-10: 발행용 스윙 p/v/a 평가와 stance의 영 미분값을 검증함.
  */
 #define B2_TERRAIN_PLANNER_NO_MAIN
 #include "../../src/terrain_planner_node.cpp"
@@ -134,13 +134,20 @@ struct TerrainPlannerRetryTest {
     state.gait_time = .4;
     state.contact_confirmed.fill(true);
     state.contact_confirmed[2] = false;
+    // WBC가 걷는 동안의 미확인 착지는 속도 목표를 낮추지 않는다.
+    node.UpdateTouchdownStop(state);
+    Check(!node.touchdown_stop_ && !node.PlanningCommand().isZero(),
+          "unconfirmed landing stopped a walking gait");
+    // 이륙 경계에서 실제로 멈춘 경우에만 즉시 0을 우선한다.
+    state.gait_paused = true;
     node.UpdateTouchdownStop(state);
     Check(node.PlanningCommand().isZero(), "touchdown stop lost priority");
+    state.gait_paused = false;
+    node.UpdateTouchdownStop(state);
     state.body_time += .5;
     node.UpdateCommandRamp(state);
-    Check(node.PlanningCommand().isZero() &&
-          node.applied_command_.isApprox(Eigen::Vector3d(-.18, -.24, -.6), 1e-10),
-          "touchdown wait stopped the user ramp or lost zero override");
+    Check(node.PlanningCommand().isApprox(Eigen::Vector3d(-.18, -.24, -.6), 1e-10),
+          "walking through an unconfirmed landing stopped the user ramp");
     state.contact_confirmed.fill(true);
     node.UpdateTouchdownStop(state);
     node.UpdateCommandRamp(state);
@@ -212,9 +219,12 @@ struct TerrainPlannerRetryTest {
     Check(!node.UpdateTouchdownStop(state) && !node.touchdown_stop_ &&
           node.PlanningCommand().x() == .5, "ordinary support triggered stopping");
     state.contact_confirmed[2] = false;
+    Check(!node.UpdateTouchdownStop(state) && !node.touchdown_stop_ &&
+          node.PlanningCommand().x() == .5, "walking gait stopped for an unconfirmed landing");
+    state.gait_paused = true;
     Check(node.UpdateTouchdownStop(state) && node.PlanningCommand().isZero() &&
           node.touchdown_stop_,
-          "missing landing did not immediately request zero velocity");
+          "paused missing landing did not immediately request zero velocity");
     for (double time : {10.0, 10.1, 10.5, 10.9}) {
       state.body_time = time;
       state.contact_estimated.fill(true);
