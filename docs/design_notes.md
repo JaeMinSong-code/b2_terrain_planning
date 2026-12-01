@@ -286,6 +286,15 @@ CuPy GridMap의 XY 중심도 연속 로봇 TF가 아닌 내부 격자 중심을 
 TAMOLS와 RViz의 `CorrectedElevationMap`에 남는다. 그 밖의 관측 지형·미관측 영역은 보존한다.
 이는 시간에 따른 odom 드리프트나 원점 재설정을 추정해 보상하는 기능은 아니다.
 
+`support_patch.datum_half_width`(통합 설정 0.10 m, 기본 0=끔)는 별도의 국소 높이 기준 보정이다.
+확인 지지발마다 `발바닥 Z − 그 자리 원본 지도 Z`(발 셀 주변 3×3 유효 셀 중앙값 기준)를 구해
+발 주변 X/Y 반폭 안의 유효 셀에 더한다. 덮어쓰기가 아니므로 단차·미관측 셀·분산은 그대로이고,
+3×3 중앙값 전처리 뒤에도 발 주변 ±5 cm의 착지 높이에 남는다. 수명·지도 이동·초기화는 접촉
+기억과 같으며 스윙 지도와 착지 지도에 함께 적용한다. 몸통 아래 미관측 셀이 시작 시 한 번
+채워진 뒤 odom Z 변화를 따라가지 못하는 차이를 줄이기 위한 것이고, 지도 전체는 옮기지 않는다.
+보정 경계에는 높이 차만큼의 단이 생겨 그 크기의 실제 단차와 같은 모서리 비용을 받는다.
+진단의 `sensor_height`는 이 보정을 더한 스윙 지도 값이다.
+
 단독 ROS 실행은 기본 OFF이며 통합 설정도 `support_patch.enabled: false`로 끌 수 있다.
 계획 입력 갱신이 멈추면 보정 지도 표시는 마지막 입력을 유지한다.
 검증은 좁은 영역, 이륙 후 보존, 재착지, 반복 비정수 셀 이동·수명·초기화에 관한 것이며
@@ -1198,6 +1207,7 @@ ROS callback의 후보 수신 승인이고 실제 실행 stamp는 `plan_stamp_ns
 | LiDAR 원본·보정·평탄화 GridMap, `HeightMap`, `TerrainModel::Sample` | 지면 Z | 지도에 발 반경을 더하지 않는다 |
 | `LocomotionState.foot_position`, FK/IK, 측정·계획 발 위치 | foot 링크 원점/발 중심 Z | ROS bridge·WBC에서 반경을 다시 적용하지 않는다 |
 | `SupportPatchMemory`, `ApplySupportPatches` | 입력은 발 중심, 저장은 지면 Z | 관측 기록 시 반경을 한 번 빼고 재적용 시 그대로 복사 |
+| `SupportDatumOffset`, `SupportPatchMemory::AddTo` | 발바닥 Z − 원본 지도 지면 Z의 차 | 차를 구할 때 반경을 한 번 빼고 저장·가산 시에는 빼지 않는다 |
 | `FlatElevationMap` | 지면 Z | 초기 보정·후속 추적 모두 지지발 중심에서 반경을 뺀다 |
 | `FindFoothold`, 착지 비용, `LandingHeight`, warm start | 발 중심 Z | 지면 조회값에 같은 반경을 한 번 더한다 |
 | 스윙 여유 | 발바닥과 지면 사이 거리 | `발 중심 Z − 반경 − 지면 Z`; 착지 목표에 반경을 다시 더하지 않는다 |

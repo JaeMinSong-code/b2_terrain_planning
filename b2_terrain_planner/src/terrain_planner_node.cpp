@@ -1,9 +1,9 @@
 /**
  * @file terrain_planner_node.cpp
  * @brief elevation map + WBC 상태를 구독해 TAMOLS 계획을 LocomotionPlan으로 발행하는 ROS2 노드.
- * @version 0.0.64
+ * @version 0.0.65
+ * @update 2026-12-01: 지지발 주변 지도에 발바닥 실측과의 높이 차를 더하는 국소 보정을 연결함.
  * @update 2026-11-29: RESPLE 보정 좌표계에서 전역 지도 높이 이동을 제거함.
- * @update 2026-11-16: 실기 상태·명령의 수신 후 만료와 원본 계획 시각 보존을 분리함.
  *
  * 모든 계산은 odom 프레임에서 수행한다. 발행 궤적(몸통/네 발)은 WBC 추종 모드가 소비한다.
  * 공통 센서 기반 CoM/발 상태를 초기 조건으로 사용하고 입력 만료를 검사한다.
@@ -155,6 +155,13 @@ class TerrainPlannerNode : public rclcpp::Node {
         declare_parameter<double>("support_patch.max_age_sec", 2.0);
     if (std::isnan(support_patch_max_age_sec_) || support_patch_max_age_sec_ <= 0) {
       throw std::invalid_argument("support_patch.max_age_sec must be positive");
+    }
+    // 지지발 주변 X/Y 반폭 안의 셀에 (발바닥 − 원본 지도) 높이 차를 더한다. 0이면 끈다.
+    // 3×3 중앙값 전처리 뒤에도 남도록 접촉 패치보다 넓게 두며 지형 모양은 바꾸지 않는다.
+    support_datum_half_width_ =
+        declare_parameter<double>("support_patch.datum_half_width", 0.0);
+    if (!std::isfinite(support_datum_half_width_) || support_datum_half_width_ < 0) {
+      throw std::invalid_argument("support_patch.datum_half_width must be finite and nonnegative");
     }
     if (!std::isfinite(foot_radius_)) throw std::invalid_argument("invalid foot_radius");
     const auto cmd = declare_parameter<std::vector<double>>(
@@ -756,8 +763,24 @@ class TerrainPlannerNode : public rclcpp::Node {
       feet[leg] << foot.x, foot.y, foot.z;
       contacts[leg] = state_->contact_confirmed[leg] && state_->contact_estimated[leg];
     }
-    support_patch_memory_.Observe(feet, contacts, support_patch_half_width_,
-                                  rclcpp::Time(state_->header.stamp).seconds(), foot_radius_);
+    const double stamp_sec = rclcpp::Time(state_->header.stamp).seconds();
+    support_patch_memory_.Observe(feet, contacts, support_patch_half_width_, stamp_sec,
+                                  foot_radius_);
+    if (support_datum_half_width_ <= 0) return;
+    // 원본 지도 기준의 높이 차만 기억한다. 값 자체가 차이이므로 반경은 다시 빼지 않는다.
+    std::array<Eigen::Vector3d, 4> offsets;
+    std::array<bool, 4> offset_contacts{};
+    for (int leg = 0; leg < 4; ++leg) {
+      offsets[leg].setZero();
+      double offset = 0.0;
+      if (!contacts[leg] || !SupportDatumOffset(*terrain_, feet[leg], foot_radius_, &offset)) {
+        continue;
+      }
+      offsets[leg] << feet[leg].x(), feet[leg].y(), offset;
+      offset_contacts[leg] = true;
+    }
+    support_datum_memory_.Observe(offsets, offset_contacts, support_datum_half_width_,
+                                  stamp_sec, 0.0);
   }
 
   void OnMap(const grid_map_msgs::msg::GridMap& msg) {
@@ -815,6 +838,7 @@ class TerrainPlannerNode : public rclcpp::Node {
     terrain_ = std::move(hm);
     if (support_patch_enabled_) {
       support_patch_memory_.SyncLayout(*terrain_);
+      support_datum_memory_.SyncLayout(*terrain_);
       RememberSupportContacts();
     }
     map_stamp_ = msg.header.stamp;
@@ -1068,6 +1092,7 @@ class TerrainPlannerNode : public rclcpp::Node {
       state_receive_time_.reset();
       terrain_.reset();
       support_patch_memory_.Reset();
+      support_datum_memory_.Reset();
       previous_.reset();
       published_plans_.clear();
       command_ramp_time_.reset();
@@ -1217,6 +1242,12 @@ class TerrainPlannerNode : public rclcpp::Node {
     for (int leg = 0; leg < 4; ++leg) {
       const auto& foot = state.foot_position[leg];
       input.feet.row(leg) << foot.x, foot.y, foot.z;
+    }
+    // 높이 기준 보정은 지형 모양을 보존하므로 스윙 지도와 착지 지도에 함께 적용한다.
+    if (support_patch_enabled_ && support_datum_half_width_ > 0 && input.terrain) {
+      support_datum_memory_.AddTo(
+          &*input.terrain, rclcpp::Time(state.header.stamp).seconds(),
+          support_patch_max_age_sec_);
     }
     const auto swing_terrain = input.terrain;
     if (support_patch_enabled_ && input.terrain) {
@@ -1682,6 +1713,8 @@ class TerrainPlannerNode : public rclcpp::Node {
   double support_patch_half_width_ = 0.025;
   double support_patch_max_age_sec_ = 2.0;
   SupportPatchMemory support_patch_memory_;
+  double support_datum_half_width_ = 0.0;
+  SupportPatchMemory support_datum_memory_;
   bool use_receive_time_ = false;
   double state_max_age_ = 0.25, map_max_age_ = 1.0;
 

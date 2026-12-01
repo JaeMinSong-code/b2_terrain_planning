@@ -1,9 +1,9 @@
 /**
  * @file support_patch.cpp
  * @brief 좁은 접촉 영역의 높이를 로컬 지도에 기억하고 입력 복사본에 적용한다.
- * @version 0.0.6
+ * @version 0.0.7
+ * @update 2026-12-01: 지지발 발바닥과 원본 지도의 높이 차를 주변 셀에 더하는 국소 보정을 추가함.
  * @update 2026-11-29: 제거된 KF z drift 대응 설명을 현재 수명 계약으로 바꿈.
- * @update 2026-11-04: 접촉 셀의 최초 지도 좌표를 보존해 반복 재배치의 누적 이동을 방지함.
  */
 #include "b2_terrain_planner/support_patch.h"
 
@@ -12,6 +12,7 @@
 #include <limits>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 namespace b2_terrain_planner {
 namespace {
@@ -89,6 +90,37 @@ int ApplySupportPatches(HeightMap* map,
                                  foot_radius, nullptr, nullptr);
 }
 
+bool SupportDatumOffset(const HeightMap& map, const Eigen::Vector3d& foot,
+                        double foot_radius, double* offset) {
+  if (offset == nullptr || !foot.allFinite() || !std::isfinite(foot_radius) ||
+      !std::isfinite(map.resolution) || map.resolution <= 0 || !map.origin.allFinite()) {
+    return false;
+  }
+  const Eigen::Vector2d index = (foot.head<2>() - map.origin) / map.resolution;
+  if (index.x() <= -0.5 || index.y() <= -0.5 || index.x() >= map.heights.cols() - 0.5 ||
+      index.y() >= map.heights.rows() - 0.5) {
+    return false;
+  }
+  const int center_col = static_cast<int>(std::lround(index.x()));
+  const int center_row = static_cast<int>(std::lround(index.y()));
+  std::vector<double> heights;
+  heights.reserve(9);
+  for (int row = center_row - 1; row <= center_row + 1; ++row) {
+    for (int col = center_col - 1; col <= center_col + 1; ++col) {
+      if (row < 0 || col < 0 || row >= map.heights.rows() || col >= map.heights.cols()) continue;
+      if (!map.valid(row, col) || !std::isfinite(map.heights(row, col))) continue;
+      heights.push_back(map.heights(row, col));
+    }
+  }
+  if (heights.empty()) return false;
+  std::sort(heights.begin(), heights.end());
+  const size_t middle = heights.size() / 2;
+  double ground = heights[middle];
+  if (heights.size() % 2 == 0) ground = 0.5 * (heights[middle - 1] + heights[middle]);
+  *offset = FootCenterToGroundZ(foot.z(), foot_radius) - ground;
+  return true;
+}
+
 void SupportPatchMemory::Reset() { memory_.reset(); }
 
 void SupportPatchMemory::SyncLayout(const HeightMap& layout) {
@@ -156,6 +188,20 @@ int SupportPatchMemory::ApplyTo(HeightMap* map, double now_sec, double max_age_s
       map->heights(row, col) = memory_->heights(row, col);
       map->variance(row, col) = 0.0;
       map->valid(row, col) = 1;
+      ++count;
+    }
+  }
+  return count;
+}
+
+int SupportPatchMemory::AddTo(HeightMap* map, double now_sec, double max_age_sec) const {
+  if (!memory_) return 0;
+  int count = 0;
+  for (int row = 0; row < map->heights.rows(); ++row) {
+    for (int col = 0; col < map->heights.cols(); ++col) {
+      if (!memory_->valid(row, col) || !map->valid(row, col)) continue;
+      if (now_sec - stamps_(row, col) > max_age_sec) continue;
+      map->heights(row, col) += memory_->heights(row, col);
       ++count;
     }
   }

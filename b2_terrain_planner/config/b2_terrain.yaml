@@ -175,15 +175,16 @@ planner:
     map_max_age: 1.0
     require_map: true
     publish_markers: true
-  # 원본 지도 입력에 5×5 cm 접촉 기억 패치를 적용한다.
-  # 전역 z 재정착: 확인 지지발 FK 높이와 지도 높이의 median 차를 변화율 제한으로
-  # 추적해 solve 입력 지도 전체를 이동한다. mapping drift compensation이 셀 간
-  # 일관성을 지키고, 여기 남는 지도↔발 공통 오프셋을 발 실측으로 제거한다.
+  # 원본 지도 입력에 5×5 cm 접촉 기억 패치와 지지발 주변 국소 높이 기준 보정을 적용한다.
+  # 지도 전체를 옮기는 전역 보정은 쓰지 않는다.
   wbc:
     map_topic: /elevation_mapping_node/elevation_map_raw
     support_patch.enabled: true
     support_patch.half_width: 0.025
     support_patch.max_age_sec: 5.0
+    # 지지발 주변 ±10 cm(5×5 셀)에 (발바닥 실측 − 원본 지도) 높이 차를 더한다.
+    # 몸통 아래 미관측 셀의 높이 기준을 맞추며 지형 모양은 바꾸지 않는다. 0이면 끈다.
+    support_patch.datum_half_width: 0.10
   # 평지 입력: 접촉 기억 패치를 끄고 수직속도 비용으로 z 진동을 감쇠한다.
   # 경사 지형에 사용하기 전 vz_weight를 재검토한다.
   flat:

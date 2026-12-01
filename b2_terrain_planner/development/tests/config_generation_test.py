@@ -62,6 +62,8 @@ class ConfigGenerationTest(unittest.TestCase):
         flat = configs['terrain_planner_flat.yaml'][
             'terrain_planner_node']['ros__parameters']
         self.assertTrue(wbc['support_patch.enabled'])
+        self.assertEqual(wbc['support_patch.datum_half_width'], 0.10)
+        self.assertNotIn('support_patch.datum_half_width', flat)
         self.assertTrue(wbc['terrain.pipeline_enabled'])
         self.assertTrue(wbc['terrain.graduated_initialization'])
         self.assertEqual(wbc['terrain.graduated_budget_fraction'], 0.25)
