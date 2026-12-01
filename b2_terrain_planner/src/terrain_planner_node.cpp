@@ -1,9 +1,9 @@
 /**
  * @file terrain_planner_node.cpp
  * @brief elevation map + WBC 상태를 구독해 TAMOLS 계획을 LocomotionPlan으로 발행하는 ROS2 노드.
- * @version 0.0.65
+ * @version 0.0.66
+ * @update 2026-12-01: 연속 계산 실패 시 직전 성공해 초기 추정을 빼고 계산하게 함.
  * @update 2026-12-01: 지지발 주변 지도에 발바닥 실측과의 높이 차를 더하는 국소 보정을 연결함.
- * @update 2026-11-29: RESPLE 보정 좌표계에서 전역 지도 높이 이동을 제거함.
  *
  * 모든 계산은 odom 프레임에서 수행한다. 발행 궤적(몸통/네 발)은 WBC 추종 모드가 소비한다.
  * 공통 센서 기반 CoM/발 상태를 초기 조건으로 사용하고 입력 만료를 검사한다.
@@ -164,6 +164,13 @@ class TerrainPlannerNode : public rclcpp::Node {
       throw std::invalid_argument("support_patch.datum_half_width must be finite and nonnegative");
     }
     if (!std::isfinite(foot_radius_)) throw std::invalid_argument("invalid foot_radius");
+    // 같은 직전 성공해에서 출발한 계산이 이 횟수만큼 연속 실패하면 다음 계산은 초기 추정
+    // 없이 시작한다. 직전 성공해 자체는 보존하며 0이면 기존처럼 만료까지 계속 사용한다.
+    warm_start_drop_after_failures_ = static_cast<int>(
+        declare_parameter<int>("warm_start.drop_after_failures", 2));
+    if (warm_start_drop_after_failures_ < 0) {
+      throw std::invalid_argument("warm_start.drop_after_failures must be nonnegative");
+    }
     const auto cmd = declare_parameter<std::vector<double>>(
         "command", std::vector<double>{0.1, 0.0, 0.0});
     if (cmd.size() != 3) throw std::invalid_argument("command must have three components");
@@ -1277,6 +1284,11 @@ class TerrainPlannerNode : public rclcpp::Node {
     completion_dispatch_ns_ = 0;
     PublishPipelineStatus("solve_started", "none");
     std::optional<Result> seed = previous_;
+    if (seed && warm_start_drop_after_failures_ > 0 &&
+        consecutive_solve_failures_ >= warm_start_drop_after_failures_) {
+      seed.reset();
+      PublishPipelineStatus("warm_start_dropped", "consecutive_solve_failures");
+    }
     std::promise<std::pair<Result, std::int64_t>> completed;
     solve_future_ = completed.get_future();
     solve_worker_ = std::async(std::launch::async,
@@ -1452,7 +1464,9 @@ class TerrainPlannerNode : public rclcpp::Node {
       reason = "map_not_fresh_after_solve";
     }
     // 명령은 계산 입력의 snapshot이다. 새 명령 수신은 성공해 발행을 취소하지 않는다.
+    if (result.success) consecutive_solve_failures_ = 0;
     if (!result.success) {
+      ++consecutive_solve_failures_;
       // 실패 결과는 보관하지 않는다. 다음 상태에서는 마지막 발행 성공해를 사용한다.
       PublishSolveStatus(result, pending, false, "solve_failed");
       PublishPipelineStatus("solve_failed", result.status.c_str());
@@ -1688,6 +1702,8 @@ class TerrainPlannerNode : public rclcpp::Node {
   std::optional<int64_t> epoch_ns_;
   int64_t last_clock_ns_ = 0, last_planned_ns_ = -1;
   std::optional<Result> previous_;
+  int warm_start_drop_after_failures_ = 2;
+  int consecutive_solve_failures_ = 0;
   std::function<Result(const Robot&, const Input&, const Settings&, const Result*)> solver_ = Solve;
   std::future<std::pair<Result, std::int64_t>> solve_future_;
   std::shared_ptr<SolverSnapshotWriter> snapshot_writer_;
