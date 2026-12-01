@@ -1,9 +1,9 @@
 /**
  * @file terrain_planner_node.cpp
  * @brief elevation map + WBC 상태를 구독해 TAMOLS 계획을 LocomotionPlan으로 발행하는 ROS2 노드.
- * @version 0.0.66
+ * @version 0.0.67
+ * @update 2026-12-01: 방금 발행한 계획을 부모로 예측해 채택 소식 전에 다음 계산을 이어 붙임.
  * @update 2026-12-01: 연속 계산 실패 시 직전 성공해 초기 추정을 빼고 계산하게 함.
- * @update 2026-12-01: 지지발 주변 지도에 발바닥 실측과의 높이 차를 더하는 국소 보정을 연결함.
  *
  * 모든 계산은 odom 프레임에서 수행한다. 발행 궤적(몸통/네 발)은 WBC 추종 모드가 소비한다.
  * 공통 센서 기반 CoM/발 상태를 초기 조건으로 사용하고 입력 만료를 검사한다.
@@ -171,6 +171,12 @@ class TerrainPlannerNode : public rclcpp::Node {
     if (warm_start_drop_after_failures_ < 0) {
       throw std::invalid_argument("warm_start.drop_after_failures must be nonnegative");
     }
+    // 방금 발행한 계획이 이 시간 안에 채택될 것으로 보고 다음 계산의 부모로 예측한다.
+    // 계산 종료 시 WBC 실행 계획이 예측과 다르면 기존처럼 결과를 버린다. 0이면 끈다.
+    parent_prediction_timeout_ = declare_parameter<double>("parent_prediction.timeout", 0.0);
+    if (!std::isfinite(parent_prediction_timeout_) || parent_prediction_timeout_ < 0) {
+      throw std::invalid_argument("parent_prediction.timeout must be finite and nonnegative");
+    }
     const auto cmd = declare_parameter<std::vector<double>>(
         "command", std::vector<double>{0.1, 0.0, 0.0});
     if (cmd.size() != 3) throw std::invalid_argument("command must have three components");
@@ -267,6 +273,8 @@ class TerrainPlannerNode : public rclcpp::Node {
     std::uint64_t generation = 0;
     bool touchdown_stop = false;
     std::optional<HeightMap> swing_terrain;
+    // 이 계산이 이어 붙일 계획. 예측이 없으면 계산 시작 상태의 실행 계획과 같다.
+    std::int64_t parent_stamp_ns = 0;
     std::optional<std::chrono::steady_clock::time_point> state_receive_time;
   };
 
@@ -274,6 +282,7 @@ class TerrainPlannerNode : public rclcpp::Node {
     std::int64_t stamp_ns = 0;
     Result body;
     std::array<SwingReference, 4> swings;
+    std::int64_t parent_ns = 0;
   };
 
   const PublishedPlan* ActivePlan() const {
@@ -282,6 +291,26 @@ class TerrainPlannerNode : public rclcpp::Node {
       if (plan.stamp_ns == state_->active_plan_stamp_ns) return &plan;
     }
     return nullptr;
+  }
+
+  // 방금 발행했고 WBC 채택 소식이 아직 오지 않은 계획. 확인된 실행 계획에 직접 이어 붙인
+  // 최신 발행만 대상으로 하므로 한 단계 넘게 앞서가지 않는다. 시한이 지났거나 감속 유지
+  // 계획이면 예측하지 않고 확인된 실행 계획을 쓴다.
+  const PublishedPlan* PendingPublishedPlan(const State& state) const {
+    if (parent_prediction_timeout_ <= 0 || published_plans_.empty() ||
+        !state.gait_clock_valid) {
+      return nullptr;
+    }
+    const auto& last = published_plans_.back();
+    if (last.stamp_ns != last_published_stamp_ns_ ||
+        last.stamp_ns == state.active_plan_stamp_ns || last.parent_ns <= 0 ||
+        last.parent_ns != state.active_plan_stamp_ns ||
+        last.body.status == "brake_fallback") {
+      return nullptr;
+    }
+    const double waited = static_cast<double>(now().nanoseconds() - last_publish_ns_) * 1e-9;
+    if (waited < 0 || waited > parent_prediction_timeout_) return nullptr;
+    return &last;
   }
 
   static double StateBodyTime(const State& state) {
@@ -453,7 +482,9 @@ class TerrainPlannerNode : public rclcpp::Node {
         << ",\"optimization_started\":" << optimization_started
         << ",\"publication_reason\":" << std::quoted(publication_reason)
         << ",\"touchdown_stop\":" << pending.touchdown_stop
-        << ",\"parent_plan_stamp_ns\":" << pending.state.active_plan_stamp_ns
+        << ",\"parent_plan_stamp_ns\":" << pending.parent_stamp_ns
+        << ",\"parent_predicted\":"
+        << (pending.parent_stamp_ns != pending.state.active_plan_stamp_ns)
         << ",\"prefix_duration\":" << number(input.prefix_duration)
         << ",\"attempt_seq\":" << attempt_seq_
         << ",\"state_stamp_ns\":" << rclcpp::Time(stamp).nanoseconds()
@@ -1190,12 +1221,21 @@ class TerrainPlannerNode : public rclcpp::Node {
         input.hold_contacts = supports;
       }
     }
+    std::int64_t parent_stamp_ns = state.active_plan_stamp_ns;
+    const std::array<SwingReference, 4>* committed_swings = &swing_references_;
     if (state.gait_clock_valid && state.active_plan_stamp_ns >= state.gait_epoch_ns &&
         !published_plans_.empty()) {
       const auto* active = ActivePlan();
       if (!active) {
         PublishPipelineStatus("deferred", "active_plan_not_in_history");
         return;
+      }
+      // 채택 소식을 기다리지 않고 방금 발행한 계획에 이어 붙인다. 재개 시각과 진행 중인
+      // 스윙 목표도 그 계획에서 읽어야 채택 후 실행과 일치한다.
+      if (const auto* pending_plan = PendingPublishedPlan(state)) {
+        active = pending_plan;
+        parent_stamp_ns = pending_plan->stamp_ns;
+        committed_swings = &pending_plan->swings;
       }
       // 몸통 궤적은 측정 상태에서 다시 시작한다(폐루프). 이전 계획에 하드 고정하던
       // reference_prefix는 추적 오차를 영원히 누적시켜 제거했다. prefix_duration은
@@ -1265,7 +1305,7 @@ class TerrainPlannerNode : public rclcpp::Node {
                           "Support contact memory: %d cells, half-width %.3f m (planner input only)",
                           count, support_patch_half_width_);
     }
-    if (state.gait_clock_valid && !CommitActiveSwingFootholds(robot_, swing_references_, &input)) {
+    if (state.gait_clock_valid && !CommitActiveSwingFootholds(robot_, *committed_swings, &input)) {
       PublishPipelineStatus("deferred", "active_swing_reference_missing");
       RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
                           "waiting: no matching committed reference for active swing");
@@ -1277,6 +1317,7 @@ class TerrainPlannerNode : public rclcpp::Node {
     pending_solve_ = PendingSolve{input, state, map_stamp_, generation_,
                                   touchdown_stop_, swing_terrain};
     pending_solve_->state_receive_time = state_receive_time_;
+    pending_solve_->parent_stamp_ns = parent_stamp_ns;
     ++attempt_seq_;
     solve_state_stamp_ns_ = stamp_ns;
     solve_start_ns_ = now().nanoseconds();
@@ -1447,8 +1488,11 @@ class TerrainPlannerNode : public rclcpp::Node {
       reason = "touchdown_stop_changed_after_solve";
     }
     if (publishable && state.gait_clock_valid) {
-      publishable = state.active_plan_stamp_ns == state_->active_plan_stamp_ns;
+      publishable = pending.parent_stamp_ns == state_->active_plan_stamp_ns;
       reason = "active_plan_changed_after_solve";
+      if (pending.parent_stamp_ns != state.active_plan_stamp_ns) {
+        reason = "predicted_parent_not_adopted";
+      }
       if (publishable) {
         const auto before = MakeHorizon(state.gait_time, robot_.period, robot_.duty);
         const auto after = MakeHorizon(state_->gait_time, robot_.period, robot_.duty);
@@ -1487,7 +1531,10 @@ class TerrainPlannerNode : public rclcpp::Node {
       }
       // 큰 진단 배열이 실행 계획 이력과 다음 warm start에 복제되지 않게 분리한다.
       auto diagnostics = std::move(result.solver_attempts);
-      Publish(result, input, state, swing_terrain);
+      // 발행 메시지의 부모는 이 계산이 이어 붙인 계획이다(예측 포함).
+      State publish_state = state;
+      publish_state.active_plan_stamp_ns = pending.parent_stamp_ns;
+      Publish(result, input, publish_state, swing_terrain);
       result.solver_attempts = std::move(diagnostics);
       // 실제 발행한 몸통 곡선을 다음 계산의 초기값으로 보관한다.
       previous_ = published_plans_.back().body;
@@ -1594,7 +1641,8 @@ class TerrainPlannerNode : public rclcpp::Node {
         msg.foot_contact[fi] = contact;
       }
     }
-    published_plans_.push_back(PublishedPlan{stamp.nanoseconds(), r, swing_references_});
+    published_plans_.push_back(PublishedPlan{stamp.nanoseconds(), r, swing_references_,
+                                             msg.parent_plan_stamp_ns});
     if (published_plans_.size() > 32) published_plans_.pop_front();
     plan_pub_->publish(msg);
     last_publish_ns_ = now().nanoseconds();
@@ -1703,6 +1751,7 @@ class TerrainPlannerNode : public rclcpp::Node {
   int64_t last_clock_ns_ = 0, last_planned_ns_ = -1;
   std::optional<Result> previous_;
   int warm_start_drop_after_failures_ = 2;
+  double parent_prediction_timeout_ = 0.0;
   int consecutive_solve_failures_ = 0;
   std::function<Result(const Robot&, const Input&, const Settings&, const Result*)> solver_ = Solve;
   std::future<std::pair<Result, std::int64_t>> solve_future_;
