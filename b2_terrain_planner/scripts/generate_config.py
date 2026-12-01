@@ -63,9 +63,11 @@ def load_configs(path):
             parameters['self_filter.foot_radius'] = common['foot_radius']
         outputs[f'elevation_input_{mode}.yaml'] = {
             'elevation_input_adapter': {'ros__parameters': parameters}}
+    mapping = copy.deepcopy(_mapping(document['mapping'], 'mapping'))
+    if mapping.get('support_relevel.enabled', False):
+        mapping['support_relevel.foot_radius'] = common['foot_radius']
     outputs['elevation_map_sim.yaml'] = {
-        '/elevation_mapping_node': {
-            'ros__parameters': _mapping(document['mapping'], 'mapping')}}
+        '/elevation_mapping_node': {'ros__parameters': mapping}}
     for mode in ('wbc', 'flat'):
         overrides = _mapping(planner[mode], f'planner.{mode}')
         outputs[f'terrain_planner_{mode}.yaml'] = {

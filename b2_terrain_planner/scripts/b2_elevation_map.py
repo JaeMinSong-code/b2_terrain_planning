@@ -5,6 +5,8 @@ elevation_mapping_cupy는 원본 그대로 두고, 아래 B2 handoff 3수정을 
 - 수정1 protection zone: base 아래 박스 셀의 time_variance 증가를 건너뛴다(발밑 기억 보존).
 - 수정2 옵션B: upstream 커널은 그대로 두고 add_points_kernel만 모서리 보존 변형으로 교체.
 - 수정3 policy crop: base 위치+yaw 기준 로컬 heightmap을 GPU 맵에서 직접 잘라온다.
+- 미관측 초기화 셀 추적: 평지 초기화로 채웠고 아직 점군이 닿지 않은 셀만 표시해
+  지지발 높이 기준으로 다시 맞출 수 있게 한다(관측된 셀은 건드리지 않는다).
 또 raw 레이어 일괄 복사(get_maps_with_names_ref)로 발행 복사를 한 번으로 줄인다.
 
 확장 파라미터(enable_protection_zone 등)는 노드의 _set_b2_extension_params가 self.param에
@@ -26,6 +28,73 @@ class B2ElevationMap(ElevationMap):
         self._pz_dx = None
         self._pz_dy = None
         self._crop_cache = None  # (len_x, len_y, res) -> (nx, ny, bx, by) base-frame 좌표
+        # 초기화로 채웠고 아직 점군 관측이 없는 셀. 지도 이동·관측·초기화에 맞춰 갱신한다.
+        self._unseen_fill = cp.zeros((self.cell_n, self.cell_n), dtype=bool)
+
+    def mark_unseen_fill(self, mask):
+        """초기화기가 채운 셀을 표시한다. 호출자가 map_lock을 잡고 있어야 한다."""
+        self._unseen_fill |= mask
+
+    def clear(self):
+        super().clear()
+        with self.map_lock:
+            self._unseen_fill[...] = False
+
+    def shift_map_xy(self, delta_pixel):
+        """지도 이동에 맞춰 미관측 초기화 표시도 같은 칸만큼 옮긴다."""
+        super().shift_map_xy(delta_pixel)
+        rows = int(delta_pixel[1])
+        cols = int(delta_pixel[0])
+        if rows == 0 and cols == 0:
+            return
+        with self.map_lock:
+            mask = cp.roll(self._unseen_fill, (rows, cols), axis=(0, 1))
+            if rows > 0:
+                mask[:rows, :] = False
+            elif rows < 0:
+                mask[rows:, :] = False
+            if cols > 0:
+                mask[:, :cols] = False
+            elif cols < 0:
+                mask[:, cols:] = False
+            self._unseen_fill = mask
+
+    def update_map_with_kernel(self, *args, **kwargs):
+        """점군이 닿은 셀은 실제 관측이므로 미관측 초기화 표시에서 뺀다."""
+        super().update_map_with_kernel(*args, **kwargs)
+        with self.map_lock:
+            self._unseen_fill &= ~(self.new_map[4] > 0)
+
+    def relevel_unseen_fill(self, feet_xy, sole_z, min_offset=1.0e-3):
+        """미관측 초기화 셀 위에 선 지지발의 (발바닥 − 지도) 중앙값만큼 그 셀들만 옮긴다.
+
+        feet_xy, sole_z는 지도 프레임의 지지발 XY와 발바닥 Z다. 해당 셀 위에 선 발이
+        없으면 아무것도 바꾸지 않고 None을 반환한다. 적용한 이동량[m]을 반환한다.
+        """
+        with self.map_lock:
+            mask = self._unseen_fill & (self.elevation_map[2] > 0.5)
+            if not bool(mask.any()):
+                return None
+            offsets = []
+            for (x, y), z in zip(feet_xy, sole_z):
+                col = int(round((x - float(self.center[0])) / self.resolution
+                                + (self.cell_n - 1) / 2.0))
+                row = int(round((y - float(self.center[1])) / self.resolution
+                                + (self.cell_n - 1) / 2.0))
+                if row < 0 or col < 0 or row >= self.cell_n or col >= self.cell_n:
+                    continue
+                if not bool(mask[row, col]):
+                    continue
+                offsets.append(z - float(self.center[2]) - float(self.elevation_map[0, row, col]))
+            if not offsets:
+                return None
+            offset = float(np.median(offsets))
+            if not math.isfinite(offset) or abs(offset) < min_offset:
+                return 0.0
+            self.elevation_map[0][mask] += offset
+            self.update_upper_bound_with_valid_elevation()
+            self.plugin_manager.reset_layers()
+            return offset
 
     def compile_kernels(self):
         """vanilla 커널을 그대로 만든 뒤 add_points_kernel만 B2 변형으로 교체한다."""

@@ -64,6 +64,10 @@ mapping:
   initialize_patch_length: 2.4
   initialize_patch_width: 1.6
   dilation_size_initialize: 0
+  # 위 초기화로 채웠고 아직 LiDAR가 관측하지 않은 셀만, 그 위에 선 확인 지지발의
+  # 발바닥 높이에 맞춰 옮긴다. 시작 뒤 odom Z가 변해도 몸통 아래 지도가 따라간다.
+  # 관측된 셀은 바꾸지 않는다. 발 반경은 planner.common.foot_radius를 쓴다.
+  support_relevel.enabled: true
 
   # 발밑 보호 영역: base 아래 박스 셀의 시간 무효화를 건너뛴다.
   enable_protection_zone: true

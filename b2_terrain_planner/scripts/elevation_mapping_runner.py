@@ -8,6 +8,8 @@
 - 맵 로직은 initialize_elevation_mapping에서 B2ElevationMap으로 주입한다.
 - 발행(격자 중심 pose, raw 레이어 일괄 복사), 즉시 발행(publish_on_update), 정책 크롭,
   QoS는 아래 override에서 처리한다.
+- support_relevel.enabled이면 평지 초기화로 채웠고 아직 관측되지 않은 셀만 확인 지지발의
+  발바닥 높이에 맞춰 옮긴다. 관측된 셀과 지형 모양은 바꾸지 않는다.
 """
 from collections import deque
 from functools import partial
@@ -20,7 +22,7 @@ from scipy.spatial import QhullError
 import rclpy
 from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException
-from rclpy.qos import QoSProfile
+from rclpy.qos import QoSProfile, qos_profile_sensor_data
 from tf2_ros import TransformException
 from elevation_mapping_cupy.elevation_mapping_node import ElevationMappingNode
 from grid_map_msgs.msg import GridMap
@@ -28,6 +30,7 @@ from geometry_msgs.msg import PointStamped
 from std_msgs.msg import Float32MultiArray
 from std_msgs.msg import MultiArrayLayout as MAL
 from std_msgs.msg import MultiArrayDimension as MAD
+from b2_terrain_planner.msg import LocomotionState
 from b2_elevation_map import B2ElevationMap
 from elevation_common import decode_xyz, rotation, flat_ground_height
 
@@ -42,6 +45,17 @@ class StrictElevationMappingNode(ElevationMappingNode):
         self.initialize_patch_length = float(self._b2_param('initialize_patch_length', 1.2))
         self.initialize_patch_width = float(self._b2_param('initialize_patch_width', 0.8))
         self.flat_plane_pub = self.create_publisher(PointStamped, '/elevation/observed_plane', 10)
+        # 몸통 아래 미관측 초기화 셀을 지지발 높이로 맞추는 선택 기능.
+        self.support_relevel_enabled = bool(self._b2_param('support_relevel.enabled', False))
+        self.support_relevel_foot_radius = float(
+            self._b2_param('support_relevel.foot_radius', 0.032))
+        self.support_relevel_max_age = float(self._b2_param('support_relevel.max_state_age', 0.25))
+        self.support_state = None
+        if self.support_relevel_enabled:
+            self.create_subscription(
+                LocomotionState,
+                str(self._b2_param('support_relevel.state_topic', '/robot/locomotion_state')),
+                self.on_support_state, qos_profile_sensor_data)
         self.input_timer = self.create_timer(0.01, self.flush_inputs)
 
     # --- B2 확장 파라미터 주입 (upstream Parameter/노드 수정 없이) -------------------
@@ -148,6 +162,7 @@ class StrictElevationMappingNode(ElevationMappingNode):
         # 타이머로 발행되므로 scan→crop 최대 지연 ≈ 처리시간 + 크롭 주기.
         t0 = time.perf_counter()
         super().pointcloud_callback(msg, key)
+        self.relevel_from_support()
         self._publish_updated_maps()
         if self.param.enable_policy_crop and (self._pointcloud_process_counter % 20 == 0):
             cp.cuda.get_current_stream().synchronize()
@@ -159,6 +174,35 @@ class StrictElevationMappingNode(ElevationMappingNode):
         if self.flat_plane_pub.get_subscription_count() > 0:
             self.publish_observed_plane(msg)
         self.last_accepted = time.monotonic()
+
+    def on_support_state(self, msg):
+        self.support_state = (time.monotonic(), msg)
+
+    def relevel_from_support(self):
+        """확인 지지발이 미관측 초기화 셀 위에 서 있으면 그 셀들만 발바닥 높이로 옮긴다."""
+        state = self.support_state
+        if not self.support_relevel_enabled or state is None:
+            return
+        received, msg = state
+        if time.monotonic() - received > self.support_relevel_max_age:
+            return
+        feet_xy = []
+        sole_z = []
+        for leg in range(4):
+            if not (msg.contact_confirmed[leg] and msg.contact_estimated[leg]):
+                continue
+            foot = msg.foot_position[leg]
+            if not (math.isfinite(foot.x) and math.isfinite(foot.y) and math.isfinite(foot.z)):
+                continue
+            feet_xy.append((foot.x, foot.y))
+            sole_z.append(foot.z - self.support_relevel_foot_radius)
+        if not feet_xy:
+            return
+        offset = self._map.relevel_unseen_fill(feet_xy, sole_z)
+        if offset:
+            self.get_logger().info(
+                f'Support relevel: unseen initialized cells shifted {offset * 1000.0:+.1f} mm',
+                throttle_duration_sec=2.0)
 
     def image_callback(self, *args, **kwargs):
         super().image_callback(*args, **kwargs)
@@ -203,6 +247,7 @@ class StrictElevationMappingNode(ElevationMappingNode):
                 missing = (self._map.elevation_map[2] <= 0.5) & (initialized[2] > 0.5)
                 count = int(cp.count_nonzero(missing).item())
                 self._map.elevation_map[:, missing] = initialized[:, missing]
+                self._map.mark_unseen_fill(missing)
                 self._map.update_upper_bound_with_valid_elevation()
                 self._map.plugin_manager.reset_layers()
             self.initializer_pending = False
