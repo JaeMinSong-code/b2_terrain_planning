@@ -102,6 +102,34 @@ def decode_xyz(msg):
     return xyz[np.isfinite(xyz).all(axis=1)]
 
 
+def reduce_points(points, sensor_position, sensor_quaternion, half_extent, voxel_size):
+    """센서 좌표 점군을 몸통 기준 정사각 영역으로 자르고 voxel 평균으로 솎는다.
+
+    half_extent는 몸통 x·y 각 방향 반폭, voxel_size는 한 변 길이(m)다. 0이면 해당 단계를
+    건너뛴다. 출력도 센서 좌표이며 voxel마다 속한 점의 평균 한 점만 남긴다.
+    """
+    points = np.asarray(points, dtype=float)
+    if points.ndim != 2 or points.shape[1] != 3:
+        raise ValueError('points must be an N x 3 array')
+    for value in (half_extent, voxel_size):
+        if not np.isfinite(value) or value < 0:
+            raise ValueError('crop half extent and voxel size must be finite and non-negative')
+    if half_extent > 0 and len(points):
+        body = points @ rotation(sensor_quaternion).T + np.asarray(sensor_position, dtype=float)
+        points = points[(np.abs(body[:, 0]) <= half_extent)
+                        & (np.abs(body[:, 1]) <= half_extent)]
+    if voxel_size > 0 and len(points):
+        cells = np.floor(points / voxel_size).astype(np.int64)
+        cells -= cells.min(axis=0)
+        spans = cells.max(axis=0) + 1
+        keys = (cells[:, 0] * spans[1] + cells[:, 1]) * spans[2] + cells[:, 2]
+        _, inverse, counts = np.unique(keys, return_inverse=True, return_counts=True)
+        points = np.column_stack([
+            np.bincount(inverse, weights=points[:, axis], minlength=len(counts)) / counts
+            for axis in range(3)])
+    return points.astype('<f4')
+
+
 def flat_ground_height(points_world, base_position, half_extent, min_points=20):
     """평지 시험용: 지도 영역 안 몸통보다 20 cm 아래인 최신 점군의 지면 중앙값."""
     points = np.asarray(points_world, dtype=float)

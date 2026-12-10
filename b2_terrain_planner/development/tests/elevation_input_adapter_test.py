@@ -39,7 +39,8 @@ class ElevationInputAdapterTest(unittest.TestCase):
                  'max_odom_gap': .3, 'body_frame': 'base_link',
                  'body_frame_alias': 'robot_center', 'extrinsic_parent': '',
                  'extrinsic_child': '', 'extrinsic_child_from_cloud': False,
-                 'reset_distance': 1.0, 'reset_angle': 1.2},
+                 'reset_distance': 1.0, 'reset_angle': 1.2,
+                 'crop_half_extent': 0.0, 'voxel_size': 0.0},
             reset_pending=False, last_good=time.monotonic(), last_odom_stamp=None,
             clouds=deque([(time.monotonic(), Time(sec=100), cloud)], maxlen=1),
             poses=deque([
@@ -432,6 +433,61 @@ class SelfFilterTest(unittest.TestCase):
         self.assertEqual(len(node.clouds), 0)
         node.points_pub.publish.assert_not_called()
         node.status.assert_called_with('ready: self filter removed all points in cloud')
+
+
+    def test_reduction_crops_in_body_frame_and_averages_each_voxel(self):
+        from elevation_common import reduce_points
+        # 센서는 몸통에서 x로 1 m 앞, z축 90도 회전: 센서 +x가 몸통 +y다.
+        sensor_p = np.array([1., 0., 0.])
+        sensor_q = np.array([0., 0., np.sqrt(.5), np.sqrt(.5)])
+        points = np.array([
+            [.01, .01, .01], [.03, .03, .03],   # 같은 5 cm voxel → 평균 한 점
+            [.07, .01, .01],                    # 옆 voxel
+            [2.5, 0., 0.],                      # 몸통 y=2.5 → 반폭 2 m 밖
+            [0., -1.5, 0.],                     # 몸통 x=2.5 → 반폭 2 m 밖
+            [0., 2.5, 0.]])                     # 몸통 x=-1.5 → 안쪽
+        cropped = reduce_points(points, sensor_p, sensor_q, 2., 0.)
+        np.testing.assert_allclose(cropped, points[[0, 1, 2, 5]], atol=1e-6)
+        reduced = reduce_points(points, sensor_p, sensor_q, 2., .05)
+        self.assertEqual(reduced.dtype, np.dtype('<f4'))
+        expected = np.array([[.02, .02, .02], [.07, .01, .01], [0., 2.5, 0.]])
+        order = np.lexsort(reduced.T[::-1])
+        np.testing.assert_allclose(reduced[order], expected[np.lexsort(expected.T[::-1])],
+                                   atol=1e-6)
+        # 둘 다 0이면 입력을 그대로 둔다. 음수·비유한 값은 거부한다.
+        np.testing.assert_allclose(reduce_points(points, sensor_p, sensor_q, 0., 0.), points,
+                                   atol=1e-6)
+        for half_extent, voxel in ((-1., 0.), (0., -1.), (np.nan, 0.), (0., np.inf)):
+            with self.assertRaises(ValueError):
+                reduce_points(points, sensor_p, sensor_q, half_extent, voxel)
+
+    def test_reduced_cloud_is_published_and_fully_cropped_cloud_is_not(self):
+        helper = ElevationInputAdapterTest()
+        node, _ = helper.fixture()
+        node.cfg.update({'crop_half_extent': 4., 'voxel_size': .05})
+        cloud = np.array([[1., 2., 3.], [1.01, 2.01, 3.01], [9., 0., 0.]])
+        with patch.object(adapter, 'decode_xyz', return_value=cloud):
+            adapter.ElevationInputAdapter.process(node)
+        output = node.points_pub.publish.call_args.args[0]
+        self.assertEqual((output.width, output.row_step, len(output.data)), (1, 12, 12))
+        np.testing.assert_allclose(np.frombuffer(output.data, '<f4'), [1.005, 2.005, 3.005],
+                                   atol=1e-5)
+        node, _ = helper.fixture()
+        node.cfg['crop_half_extent'] = .5
+        helper.process(node)
+        self.assertEqual(len(node.clouds), 0)
+        node.points_pub.publish.assert_not_called()
+        node.status.assert_called_with('ready: crop removed all points in cloud')
+
+    def test_real_input_reduction_reaches_generated_configuration_only(self):
+        from generate_config import load_configs
+        configs = load_configs(self.model.parents[2] / 'config/b2_terrain.yaml')
+        real = configs['elevation_input_real.yaml']['elevation_input_adapter']['ros__parameters']
+        self.assertEqual((real['crop_half_extent'], real['voxel_size']), (3., .05))
+        for name in ('elevation_input_sim.yaml', 'elevation_input_wbc.yaml'):
+            parameters = configs[name]['elevation_input_adapter']['ros__parameters']
+            self.assertNotIn('crop_half_extent', parameters)
+            self.assertNotIn('voxel_size', parameters)
 
 
 if __name__ == '__main__':

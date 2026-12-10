@@ -1,4 +1,8 @@
-"""입력 설정에 따라 실기·시뮬 센서와 odometry를 연결하는 elevation map 실행."""
+"""입력 설정에 따라 실기·시뮬 센서와 odometry를 연결하는 elevation map 실행.
+
+nodes 인자로 실행 범위를 고른다. all은 입력 어댑터와 지도 노드를 함께, input은 입력
+어댑터만(센서가 있는 로봇), mapping은 지도 노드와 RViz만(GPU가 있는 노트북) 실행한다.
+"""
 import os
 from pathlib import Path
 
@@ -17,8 +21,10 @@ def launch_nodes(context):
     mode = value('mode')
     if mode not in ('sim', 'real'):
         raise ValueError('mode must be sim or real')
+    selection = value('nodes')
+    if selection not in ('all', 'input', 'mapping'):
+        raise ValueError('nodes must be all, input or mapping')
     share = Path(get_package_share_directory('b2_terrain_planner'))
-    cupy = Path(get_package_share_directory('elevation_mapping_cupy'))
     python = os.environ.get('ELEVATION_PYTHON', '/usr/bin/python3')
     config = value('input_config')
     if not config:
@@ -42,21 +48,25 @@ def launch_nodes(context):
                 parameters=[{'odom.enabled': True, 'odom.topic': '/odom',
                              'odom.frame_id': 'odom', 'odom.child_frame_id': 'base_link'}],
                 additional_env={'PKIRO_ROBOT_BACKEND': 'mujoco'}))
-    nodes.append(Node(package='b2_terrain_planner', executable='elevation_input_adapter.py',
-                      prefix=[python], parameters=input_parameters, output='screen'))
-    nodes.append(Node(
-        package='b2_terrain_planner', executable='elevation_mapping_runner.py', prefix=[python],
-        name='elevation_mapping_node', output='screen',
-        parameters=[str(cupy / 'config/core/core_param.yaml'),
-                    str(share / 'config/elevation_map_sim.yaml'), {
-                        'map_frame': 'elevation_odom', 'base_frame': 'elevation_base',
-                        'corrected_map_frame': 'elevation_odom',
-                        'service_namespace': '/elevation_mapping_node',
-                        'subscribers.lidar.topic_name': '/elevation/points',
-                        'use_sim_time': False,
-                    }],
-        remappings=[('/tf', '/elevation/tf'), ('/tf_static', '/elevation/tf_static')]))
-    if value('launch_rviz') == 'true':
+    if selection != 'mapping':
+        nodes.append(Node(package='b2_terrain_planner', executable='elevation_input_adapter.py',
+                          prefix=[python], parameters=input_parameters, output='screen'))
+    if selection != 'input':
+        # 지도 패키지는 지도 노드를 띄우는 쪽에만 설치되어 있으면 된다.
+        cupy = Path(get_package_share_directory('elevation_mapping_cupy'))
+        nodes.append(Node(
+            package='b2_terrain_planner', executable='elevation_mapping_runner.py',
+            prefix=[python], name='elevation_mapping_node', output='screen',
+            parameters=[str(cupy / 'config/core/core_param.yaml'),
+                        str(share / 'config/elevation_map_sim.yaml'), {
+                            'map_frame': 'elevation_odom', 'base_frame': 'elevation_base',
+                            'corrected_map_frame': 'elevation_odom',
+                            'service_namespace': '/elevation_mapping_node',
+                            'subscribers.lidar.topic_name': '/elevation/points',
+                            'use_sim_time': False,
+                        }],
+            remappings=[('/tf', '/elevation/tf'), ('/tf_static', '/elevation/tf_static')]))
+    if selection != 'input' and value('launch_rviz') == 'true':
         rviz = value('rviz_config') or str(share / 'config/elevation_map.rviz')
         # Humble GridMap 플러그인이 node callback group보다 먼저 unload되면 종료 시
         # SIGSEGV가 발생한다. 이 RViz 프로세스에서만 라이브러리 수명을 유지한다.
@@ -77,7 +87,7 @@ def launch_nodes(context):
 
 def generate_launch_description():
     defaults = dict(mode='real', start_sim='false', launch_rviz='false', input_config='',
-                    rviz_config='', odom_topic='', cloud_topic='')
+                    rviz_config='', odom_topic='', cloud_topic='', nodes='all')
     return LaunchDescription([
         SetEnvironmentVariable("ROS_DOMAIN_ID", EnvironmentVariable("ROS_DOMAIN_ID", default_value="30")),
         *[DeclareLaunchArgument(key, default_value=value) for key, value in defaults.items()],

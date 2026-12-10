@@ -25,7 +25,8 @@ from tf2_msgs.msg import TFMessage
 from tf2_ros import Buffer, TransformListener, TransformException
 
 from elevation_common import (
-    Pose, decode_xyz, interpolate, quaternion_product, rotation, unit_quaternion,
+    Pose, decode_xyz, interpolate, quaternion_product, reduce_points, rotation,
+    unit_quaternion,
 )
 
 from elevation_self_filter import (
@@ -69,6 +70,8 @@ class ElevationInputAdapter(Node):
             'extrinsic_parent': '', 'extrinsic_child': '',
             'extrinsic_child_from_cloud': False,
             'extrinsic_xyz': [0.0, 0.0, 0.0], 'extrinsic_xyzw': [0.0, 0.0, 0.0, 1.0],
+            # 전송량 축소: 몸통 기준 정사각 자르기 반폭과 voxel 한 변 길이. 0이면 끔.
+            'crop_half_extent': 0.0, 'voxel_size': 0.0,
             'self_filter.enabled': False,
             'self_filter.link_padding': 0.04,
             'self_filter.hip_padding': 0.08,
@@ -84,6 +87,9 @@ class ElevationInputAdapter(Node):
         for key in ('max_odom_gap', 'max_age', 'queue_wait', 'reset_distance', 'reset_angle'):
             if not np.isfinite(self.cfg[key]) or self.cfg[key] <= 0:
                 raise ValueError(key + ' must be finite and positive')
+        for key in ('crop_half_extent', 'voxel_size'):
+            if not np.isfinite(self.cfg[key]) or self.cfg[key] < 0:
+                raise ValueError(key + ' must be finite and non-negative')
         self.poses = deque(maxlen=2000)
         self.clouds = deque(maxlen=1)
         self.tf_buffer = Buffer(cache_time=Duration(seconds=10.0))
@@ -368,6 +374,13 @@ class ElevationInputAdapter(Node):
                     self.last_good = time.monotonic()
                     self.status('ready: self filter removed all points in cloud')
                     return
+            xyz = reduce_points(xyz, sensor_p, sensor_q, self.cfg['crop_half_extent'],
+                                self.cfg['voxel_size'])
+            if not len(xyz):
+                self.clouds.popleft()
+                self.last_good = time.monotonic()
+                self.status('ready: crop removed all points in cloud')
+                return
             output = PointCloud2()
             # 보간된 같은 자세와 점군을 동일 시각으로 전달한다.
             output.header.stamp = output_stamp

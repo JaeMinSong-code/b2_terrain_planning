@@ -1473,6 +1473,8 @@ ros2 topic hz /elevation_mapping_node/elevation_map_raw
 | `extrinsic_parent/child` | TF가 없을 때 사용할 확인된 고정 변환의 프레임 이름 |
 | `extrinsic_child_from_cloud` | 실기 기본 true: 센서 변환의 child를 점군 frame_id에서 읽음 |
 | `extrinsic_xyz/xyzw` | 실기 기본 `[0.34218, 0, 0.17851]` m / `[0, 0, 0, 1]` |
+| `crop_half_extent` | 몸통 기준 x·y 반폭(m) 밖 점을 버림. 실기 3.0(지도 반폭 2.0 + 여유 1.0), 0이면 끔 |
+| `voxel_size` | 한 변 길이(m)의 voxel마다 평균 한 점만 남김. 실기 0.05, 0이면 끔 |
 
 기존 TF가 있으면 우선 사용하며, 없을 때만 사용자 확인을 받은 URDF 장착값을 사용한다.
 `extrinsic_child_from_cloud`는 몸통→점군 변환에만 적용한다. odometry child가 `base_link`와

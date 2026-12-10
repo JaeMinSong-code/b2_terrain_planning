@@ -41,6 +41,11 @@ cd ~/ros2_ws/src/b2_terrain_planning
 MODE=real INTERFACE=enp3s0 RVIZ=1 ./b2_terrain_planner/scripts/run_elevation.sh
 ```
 
+제어기와 함께 쓰는 통합 실행(`b2_run_robot.sh --elevation` + `b2_run_laptop.sh --elevation`)은
+`elevation_map.launch.py`의 `nodes` 인자로 역할을 나눈다. 로봇이 `nodes:=input`(입력 어댑터),
+노트북이 `nodes:=mapping`(지도 노드·RViz)을 실행하고, 로봇은 지도 범위로 자르고 솎은
+`/elevation/points`만 보낸다. 기본값 `all`은 위 명령처럼 한 PC에서 모두 실행한다.
+
 ## 3. 시뮬 맵 실행
 
 시뮬레이터에서 `/lidar/points`와 `/odom`을 발행한 상태에서 실행한다.

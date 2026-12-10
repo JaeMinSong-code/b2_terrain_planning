@@ -25,6 +25,10 @@ input:
     self_filter.joint_max_age: 0.15
     self_filter.joint_topic: /robot_data
     self_filter.appendage_ids: [leg_fl, leg_fr, leg_rl, leg_rr]
+    # 로봇→노트북 전송량 축소(실측 1.5 MB → 약 67 KB/점군). 몸통 기준 ±3.0 m(지도 반폭
+    # 2.0 m + 가시성 정리용 여유 1.0 m) 밖을 버리고 5 cm voxel 평균으로 솎는다. 0이면 끔.
+    crop_half_extent: 3.0
+    voxel_size: 0.05
     # 실기 지도 시험 가정: 실제 TF가 없을 때만 robot_center를 base_link로 취급한다.
     body_frame_alias: robot_center
     body_frame: base_link
