@@ -140,6 +140,18 @@ class ElevationInputAdapterTest(unittest.TestCase):
         node.status.assert_called_with(
             'waiting: waiting for bracketing odometry (no extrapolation)')
 
+    def test_default_gui_cloud_without_map_server(self):
+        node, _ = self.fixture()
+        node.cfg['wait_for_map_reset'] = False
+        node.reset_pending = True
+        node.clear_future = None
+        node.clear_client = Mock()
+        node.clear_client.service_is_ready.return_value = False
+        self.process(node)
+        node.points_pub.publish.assert_called_once()
+        node.tf_pub.publish.assert_called_once()
+        self.assertTrue(node.reset_pending)
+
     def test_successful_reset_clears_service_wait_status(self):
         node, _ = self.fixture()
         node.reset_pending = True

@@ -71,7 +71,7 @@ class ElevationInputAdapter(Node):
             'extrinsic_child_from_cloud': False,
             'extrinsic_xyz': [0.0, 0.0, 0.0], 'extrinsic_xyzw': [0.0, 0.0, 0.0, 1.0],
             # 전송량 축소: 몸통 기준 정사각 자르기 반폭과 voxel 한 변 길이. 0이면 끔.
-            'crop_half_extent': 0.0, 'voxel_size': 0.0,
+            'crop_half_extent': 0.0, 'voxel_size': 0.0, 'wait_for_map_reset': True,
             'self_filter.enabled': False,
             'self_filter.link_padding': 0.04,
             'self_filter.hip_padding': 0.08,
@@ -315,7 +315,9 @@ class ElevationInputAdapter(Node):
         return position, attitude
 
     def process(self):
-        if self.reset_pending:
+        if self.reset_pending and (self.cfg.get('wait_for_map_reset', True)
+                                   or self.clear_future is not None
+                                   or self.clear_client.service_is_ready()):
             if self.clear_future is None:
                 if self.clear_client.service_is_ready():
                     self.clear_future = self.clear_client.call_async(Trigger.Request())

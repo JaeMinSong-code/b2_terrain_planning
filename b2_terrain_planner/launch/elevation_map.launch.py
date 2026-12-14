@@ -22,8 +22,8 @@ def launch_nodes(context):
     if mode not in ('sim', 'real'):
         raise ValueError('mode must be sim or real')
     selection = value('nodes')
-    if selection not in ('all', 'input', 'mapping'):
-        raise ValueError('nodes must be all, input or mapping')
+    if selection not in ('all', 'input', 'mapping', 'view'):
+        raise ValueError('nodes must be all, input, mapping or view')
     share = Path(get_package_share_directory('b2_terrain_planner'))
     python = os.environ.get('ELEVATION_PYTHON', '/usr/bin/python3')
     config = value('input_config')
@@ -48,10 +48,10 @@ def launch_nodes(context):
                 parameters=[{'odom.enabled': True, 'odom.topic': '/odom',
                              'odom.frame_id': 'odom', 'odom.child_frame_id': 'base_link'}],
                 additional_env={'PKIRO_ROBOT_BACKEND': 'mujoco'}))
-    if selection != 'mapping':
+    if selection in ('input', 'all'):
         nodes.append(Node(package='b2_terrain_planner', executable='elevation_input_adapter.py',
                           prefix=[python], parameters=input_parameters, output='screen'))
-    if selection != 'input':
+    if selection in ('mapping', 'all'):
         # 지도 패키지는 지도 노드를 띄우는 쪽에만 설치되어 있으면 된다.
         cupy = Path(get_package_share_directory('elevation_mapping_cupy'))
         nodes.append(Node(
