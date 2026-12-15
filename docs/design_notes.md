@@ -409,10 +409,10 @@ cmake --build /tmp/b2-terrain-cpu-build -j2
 ROS 맵·상위 계획은 같은 워크스페이스에서 `colcon`으로 빌드한다.
 `b2_deploy_ws/scripts/b2/b2_build.sh --elevation` 또는 `--tamols`도 같은 CMake로
 `colcon`을 호출한다. `--all`은 제어기·맵·GUI·RESPLE를 함께 빌드한다.
-맵·제어기·TAMOLS 실행기는 모두 `~/ros2_ws/install`을 사용한다.
+맵·제어기·TAMOLS 실행기는 모두 `~/kiro_quad_ws/install`을 사용한다.
 
 ```bash
-cd ~/ros2_ws
+cd ~/kiro_quad_ws
 source /opt/ros/humble/setup.bash
 colcon build --base-paths src \
   --packages-up-to b2_terrain_planner elevation_map_msgs elevation_mapping_cupy ros2_numpy \
@@ -493,7 +493,7 @@ MODE=real INTERFACE=enp3s0 RVIZ=1 ./b2_terrain_planner/scripts/run_elevation.sh
 
 ```bash
 source /opt/ros/humble/setup.bash
-source ~/ros2_ws/install/b2_sim/local_setup.bash
+source ~/kiro_quad_ws/install/b2_sim/local_setup.bash
 ros2 run b2_terrain_planner terrain_planner_node --ros-args \
   -p state_topic:=/robot/locomotion_state -p state_frame:=odom -p frame:=elevation_odom
 ```
@@ -1277,7 +1277,7 @@ WBC의 `support_foot_center_z_`도 지지발 중심 높이이며 지도 지면�
 
 ```bash
 # 워크스페이스에서 맵·상위 계획과 의존 패키지 빌드
-cd ~/ros2_ws
+cd ~/kiro_quad_ws
 source /opt/ros/humble/setup.bash
 colcon build --base-paths src \
   --packages-up-to b2_terrain_planner elevation_map_msgs elevation_mapping_cupy ros2_numpy \
@@ -1342,7 +1342,7 @@ Ubuntu 22.04 / ROS 2 Humble, NVIDIA GPU·CUDA·CuPy와 기존 맵 의존성이 �
 sudo apt install ros-humble-rmw-cyclonedds-cpp
 
 # b2_deploy_ws에서 (내부에서 colcon을 직접 호출)
-cd ~/ros2_ws/src/b2_deploy_ws
+cd ~/kiro_quad_ws/src/b2_deploy_ws
 ./scripts/build.sh --elevation
 ```
 
@@ -1381,7 +1381,7 @@ LiDAR와 odom(`/dog_odom` 또는 통합 실행의 `/kf/odom`)을 각각 노트�
 
 ```bash
 source /opt/ros/humble/setup.bash
-source ~/ros2_ws/install/b2_sim/local_setup.bash
+source ~/kiro_quad_ws/install/b2_sim/local_setup.bash
 export ROS_DOMAIN_ID=30 ROS_LOCALHOST_ONLY=0
 export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 ELEVATION_NIC=enp3s0
@@ -1732,7 +1732,7 @@ domain 187은 폐루프 진단 전용이다.
 같은 domain에서 다른 시험을 동시에 실행하지 않는다.
 
 ```bash
-cd ~/ros2_ws
+cd ~/kiro_quad_ws
 source /opt/ros/humble/setup.bash
 source install/b2_sim/local_setup.bash
 export ROS_LOCALHOST_ONLY=1 RMW_IMPLEMENTATION=rmw_fastrtps_cpp

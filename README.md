@@ -14,7 +14,7 @@ ROS 2 Humble과 맵용 CUDA·CuPy 환경이 필요하다. [의존성·환경 설
 RBDL·OSQP는 workspace의 `scripts/setup.sh`가 설치하며 제어기와 같은 설치본을 사용합니다.
 
 ```bash
-cd ~/ros2_ws
+cd ~/kiro_quad_ws
 ./src/b2_deploy_ws/scripts/b2/b2_build.sh --tamols
 ```
 
@@ -23,7 +23,7 @@ cd ~/ros2_ws
 ### 코드·설정 변경 후 — 이 패키지만 재빌드
 
 ```bash
-cd ~/ros2_ws
+cd ~/kiro_quad_ws
 source /opt/ros/humble/setup.bash
 source install/b2_sim/local_setup.bash
 colcon --log-base log/b2_sim build --build-base build/b2_sim --install-base install/b2_sim \
@@ -37,7 +37,7 @@ colcon --log-base log/b2_sim build --build-base build/b2_sim --install-base inst
 `enp3s0`는 로봇에 연결한 유선 인터페이스 이름으로 바꾼다(CycloneDDS 필요).
 
 ```bash
-cd ~/ros2_ws/src/b2_terrain_planning
+cd ~/kiro_quad_ws/src/b2_terrain_planning
 MODE=real INTERFACE=enp3s0 RVIZ=1 ./b2_terrain_planner/scripts/run_elevation.sh
 ```
 
@@ -51,7 +51,7 @@ MODE=real INTERFACE=enp3s0 RVIZ=1 ./b2_terrain_planner/scripts/run_elevation.sh
 시뮬레이터에서 `/lidar/points`와 `/odom`을 발행한 상태에서 실행한다.
 
 ```bash
-cd ~/ros2_ws/src/b2_terrain_planning
+cd ~/kiro_quad_ws/src/b2_terrain_planning
 MODE=sim RVIZ=1 ./b2_terrain_planner/scripts/run_elevation.sh
 ```
 
@@ -64,9 +64,9 @@ MODE=sim RVIZ=1 ./b2_terrain_planner/scripts/run_elevation.sh
 
 ```bash
 source /opt/ros/humble/setup.bash
-source ~/ros2_ws/install/b2_sim/local_setup.bash
+source ~/kiro_quad_ws/install/b2_sim/local_setup.bash
 ros2 run b2_terrain_planner terrain_planner_node --ros-args \
-  --params-file ~/ros2_ws/install/b2_sim/b2_terrain_planner/share/b2_terrain_planner/config/terrain_planner_wbc.yaml \
+  --params-file ~/kiro_quad_ws/install/b2_sim/b2_terrain_planner/share/b2_terrain_planner/config/terrain_planner_wbc.yaml \
   -p use_receive_time:=true
 ```
 

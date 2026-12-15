@@ -1,6 +1,6 @@
 # B2 모델 출처
 
-- 원본 저장소: `/home/js/ros2_ws/src/b2_deploy_ws`
+- 원본 저장소: `/home/js/kiro_quad_ws/src/b2_deploy_ws`
 - 기준 커밋: `3d887711c58799f8a944046f3ba2ea221441aa26`
 - 원본: `src/pRbLibrary/model/unitree_b2/b2.urdf`
 - 복제본: `unitree_b2/b2.urdf`
