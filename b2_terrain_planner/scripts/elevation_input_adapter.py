@@ -59,7 +59,7 @@ def transform(stamp, parent, child, position, attitude):
 
 
 class ElevationInputAdapter(Node):
-    def __init__(self):
+    def __init__(self, *, subscribe_cloud=True):
         super().__init__('elevation_input_adapter')
         defaults = {
             'cloud_topic': '/rslidar_points', 'odom_topic': '/dog_odom',
@@ -110,7 +110,9 @@ class ElevationInputAdapter(Node):
                                  qos_profile_sensor_data)
         self.create_subscription(LocomotionState, self.cfg['state_topic'], self.on_state,
                                  qos_profile_sensor_data)
-        self.create_subscription(PointCloud2, self.cfg['cloud_topic'], self.on_cloud, cloud_qos)
+        # PC4 통합 실행에서는 센서 어댑터가 하나의 원본 점군을 RESPLE과 공유한다.
+        if subscribe_cloud:
+            self.create_subscription(PointCloud2, self.cfg['cloud_topic'], self.on_cloud, cloud_qos)
         self.create_timer(0.02, self.process)
         self.create_timer(1.0, lambda: self.status_pub.publish(String(data=self.last_status)))
         self.init_self_filter()

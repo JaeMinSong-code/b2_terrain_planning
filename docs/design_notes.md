@@ -49,6 +49,8 @@ B2 맵은 `b2_terrain_planner/config/b2_terrain.yaml`의
 `mapping.publishers.elevation_map_raw.publish_on_update: true`로 융합 직후 발행합니다.
 고정 20Hz 타이머를 기다리거나 같은 지도를 반복 직렬화하지 않고, 처리 가능한 센서
 입력 속도를 따릅니다. 입력 adapter와 맵 runner의 대기 점군은 각각 최신 한 개입니다.
+PC4 통합 실행은 `ElevationInputAdapter(subscribe_cloud=False)`로 생성해 센서 어댑터가
+RESPLE과 공유하는 원본을 `on_cloud`에 전달합니다. 단독 실행은 기존처럼 직접 구독합니다.
 adapter는 점군 수신 및 필요한 odom 도착 시 바로 처리하고, runner도 수신 시 바로
 융합합니다. 기존 20ms/10ms 타이머는 TF·odom 대기 중 재시도용으로 유지합니다.
 설정한 원본/수신 시각에 맞춰 TF 조회와 odom 보간을 수행하고, 불연속 reset과
