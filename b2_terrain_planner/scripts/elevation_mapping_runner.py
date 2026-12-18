@@ -22,7 +22,8 @@ from scipy.spatial import QhullError
 import rclpy
 from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException
-from rclpy.qos import QoSProfile, qos_profile_sensor_data
+from rclpy.qos import QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
+from sensor_msgs.msg import PointCloud2
 from tf2_ros import TransformException
 from elevation_mapping_cupy.elevation_mapping_node import ElevationMappingNode
 from grid_map_msgs.msg import GridMap
@@ -98,6 +99,12 @@ class StrictElevationMappingNode(ElevationMappingNode):
             f"resolution: {self._map.resolution}, cells: {self._map.cell_n}")
         self._map_q = None
         self._map_t = None
+
+    def create_subscription(self, msg_type, topic, callback, qos_profile, **kwargs):
+        # CuPy의 센서 기본값(depth 5) 대신 지도 입력만 DDS에서 최신 스캔 하나를 유지한다.
+        if msg_type is PointCloud2 and topic == self.my_subscribers.get('lidar', {}).get('topic_name'):
+            qos_profile = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
+        return super().create_subscription(msg_type, topic, callback, qos_profile, **kwargs)
 
     def register_publishers(self):
         # QoS(depth=1) + publish_on_update 즉시 발행 + 레이어 버퍼 재사용.

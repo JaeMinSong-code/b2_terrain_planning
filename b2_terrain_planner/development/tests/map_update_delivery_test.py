@@ -44,9 +44,9 @@ def main():
         assert len(mapper._publishers_timers) == 0
         pub = mapper._publishers_dict['elevation_map_raw']
         assert pub.qos_profile.depth == 1
-        for sub in mapper._pointcloud_subs.values():
-            assert sub.qos_profile.depth == 1
-            assert sub.qos_profile.reliability == ReliabilityPolicy.BEST_EFFORT
+        cloud_subscription = mapper._pointcloud_subs['lidar']
+        assert cloud_subscription.qos_profile.depth == 1
+        assert cloud_subscription.qos_profile.reliability == ReliabilityPolicy.BEST_EFFORT
         sink = Capture()
         mapper._publishers_dict['elevation_map_raw'] = sink
         gx, gy = np.meshgrid(np.arange(-1., 1.01, .05), np.arange(-1., 1.01, .05))
@@ -107,7 +107,6 @@ def main():
         executor.add_node(peer)
         received = []
         sent = {}
-        cloud_subscription = next(iter(mapper._pointcloud_subs.values()))
         from sensor_msgs.msg import PointCloud2
         cloud_pub = peer.create_publisher(
             PointCloud2, cloud_subscription.topic_name, cloud_subscription.qos_profile)
@@ -139,6 +138,21 @@ def main():
             assert len({ns for ns, _ in received}) == 20
             print('DDS cloud publish to map receive median/p95/max ms',
                   np.percentile([ms for _, ms in received], [50, 95, 100]))
+            # 실행기를 멈춘 동안 DDS에 도착한 5개 중 마지막 점군만 융합해야 한다.
+            processed = mapper._pointcloud_process_counter
+            received.clear()
+            for _ in range(5):
+                ns = mapper.get_clock().now().nanoseconds
+                cloud = make_cloud(ns)
+                add_tf(cloud.header.stamp)
+                sent[ns] = time.perf_counter()
+                cloud_pub.publish(cloud)
+                time.sleep(.025)
+            deadline = time.monotonic() + 1
+            while not received and time.monotonic() < deadline:
+                executor.spin_once(timeout_sec=.005)
+            assert [stamp for stamp, _ in received] == [ns], 'expected only the latest queued scan'
+            assert mapper._pointcloud_process_counter == processed + 1, 'stale scans reached fusion'
         finally:
             executor.shutdown()
             peer.destroy_node()
