@@ -15,7 +15,7 @@
   <depend>urdfdom_headers</depend>
   <buildtool_depend>pkg-config</buildtool_depend>
   <depend>tinyxml2</depend>
-  <!-- RBDL·OSQP는 형제 b2_deploy_ws의 공통 CMake가 빌드한다. -->
+  <!-- RBDL·OSQP는 workspace의 공통 설치본을 사용한다. -->
   <!-- C++ 플래너 ROS 노드 + LocomotionPlan 메시지 생성. -->
   <depend>rclcpp</depend>
   <depend>nav_msgs</depend>
@@ -30,12 +30,11 @@
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
-  <exec_depend>taskmsgs</exec_depend>
   <exec_depend>std_srvs</exec_depend>
   <exec_depend>tf2_ros</exec_depend>
   <exec_depend>tf2_msgs</exec_depend>
-  <exec_depend>elevation_mapping_cupy</exec_depend>
-  <exec_depend>grid_map_rviz_plugin</exec_depend>
-  <exec_depend>rviz2</exec_depend>
+  <exec_depend condition="$B2_TERRAIN_INPUT_ONLY != 'ON'">elevation_mapping_cupy</exec_depend>
+  <exec_depend condition="$B2_TERRAIN_INPUT_ONLY != 'ON'">grid_map_rviz_plugin</exec_depend>
+  <exec_depend condition="$B2_TERRAIN_INPUT_ONLY != 'ON'">rviz2</exec_depend>
   <export><build_type>ament_cmake</build_type></export>
 </package>

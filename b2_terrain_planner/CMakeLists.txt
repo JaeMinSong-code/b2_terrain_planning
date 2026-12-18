@@ -20,14 +20,37 @@ execute_process(
 if(NOT B2_CONFIG_RESULT STREQUAL "0")
     message(FATAL_ERROR "B2 config generation failed (Python3 and PyYAML required): ${B2_CONFIG_ERROR}")
 endif()
+# PC4와 PC5는 같은 ROS 타입과 필터 형상을 사용한다. PC4에는 solver가 필요 없다.
+option(B2_TERRAIN_INPUT_ONLY "Install only locomotion messages and LiDAR input resources" OFF)
+if(NOT B2_TERRAIN_STANDALONE)
+    find_package(ament_cmake REQUIRED)
+    find_package(std_msgs REQUIRED)
+    find_package(geometry_msgs REQUIRED)
+    find_package(rosidl_default_generators REQUIRED)
+    rosidl_generate_interfaces(${PROJECT_NAME}
+        "msg/LocomotionPlan.msg"
+        "msg/LocomotionState.msg"
+        DEPENDENCIES std_msgs geometry_msgs)
+    ament_export_dependencies(rosidl_default_runtime)
+endif()
+install(DIRECTORY model DESTINATION share/${PROJECT_NAME})
+install(FILES scripts/elevation_common.py scripts/elevation_self_filter.py
+    DESTINATION lib/${PROJECT_NAME})
+if(B2_TERRAIN_INPUT_ONLY)
+    install(FILES "${B2_GENERATED_CONFIG_DIR}/elevation_input_real.yaml"
+        DESTINATION share/${PROJECT_NAME}/config)
+    ament_package()
+    return()
+endif()
+
 find_package(Eigen3 3.3 REQUIRED NO_MODULE)
 find_package(yaml-cpp REQUIRED)
 find_package(Threads REQUIRED)
 set(BLA_SIZEOF_INTEGER 4)
 find_package(LAPACK REQUIRED)
-# 형제 저장소의 원본 라이브러리와 공통 빌드 설정을 사용한다.
+# PC5는 workspace 공통 라이브러리만 사용한다.
 set(B2_DEPLOY_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../b2_deploy_ws" CACHE PATH "B2 sources")
-include("${B2_DEPLOY_ROOT}/cmake/B2Dependencies.cmake")
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../../third_party/cmake/B2ThirdParty.cmake")
 b2_use_dynamics()
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(TINYXML2 REQUIRED IMPORTED_TARGET tinyxml2)
@@ -74,15 +97,19 @@ install(TARGETS tamols_sqp tamols_kernels
     INCLUDES DESTINATION include/${PROJECT_NAME})
 install(TARGETS tamols_solve DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
-install(DIRECTORY launch config model DESTINATION share/${PROJECT_NAME})
+install(DIRECTORY launch config DESTINATION share/${PROJECT_NAME})
 install(DIRECTORY "${B2_GENERATED_CONFIG_DIR}/" DESTINATION share/${PROJECT_NAME}/config)
 install(DIRECTORY scripts/ DESTINATION share/${PROJECT_NAME}/scripts USE_SOURCE_PERMISSIONS
     PATTERN "__pycache__" EXCLUDE)
-install(PROGRAMS scripts/elevation_input_adapter.py scripts/elevation_mapping_runner.py
+# 통합 개발 PC에서만 시뮬레이션용 입력 어댑터를 함께 제공한다.
+set(B2_INPUT_ADAPTER "${B2_DEPLOY_ROOT}/scripts/_internal/elevation_input_adapter.py")
+if(EXISTS "${B2_INPUT_ADAPTER}")
+    install(PROGRAMS "${B2_INPUT_ADAPTER}" DESTINATION lib/${PROJECT_NAME})
+endif()
+install(PROGRAMS scripts/elevation_mapping_runner.py
     scripts/flat_elevation_map.py
     DESTINATION lib/${PROJECT_NAME})
-install(FILES scripts/elevation_common.py scripts/elevation_self_filter.py
-    scripts/b2_elevation_map.py scripts/b2_elevation_kernels.py
+install(FILES scripts/b2_elevation_map.py scripts/b2_elevation_kernels.py
     DESTINATION lib/${PROJECT_NAME})
 
 include(CTest)
@@ -144,23 +171,14 @@ if(BUILD_TESTING)
 endif()
 
 if(NOT B2_TERRAIN_STANDALONE)
-    find_package(ament_cmake REQUIRED)
     find_package(rclcpp REQUIRED)
-    find_package(std_msgs REQUIRED)
-    find_package(geometry_msgs REQUIRED)
     find_package(nav_msgs REQUIRED)
     find_package(grid_map_msgs REQUIRED)
     find_package(visualization_msgs REQUIRED)
-    find_package(rosidl_default_generators REQUIRED)
     if(BUILD_TESTING)
         add_test(NAME flat_map_test COMMAND /usr/bin/python3
             ${CMAKE_CURRENT_SOURCE_DIR}/development/tests/flat_map_test.py)
     endif()
-
-    rosidl_generate_interfaces(${PROJECT_NAME}
-        "msg/LocomotionPlan.msg"
-        "msg/LocomotionState.msg"
-        DEPENDENCIES std_msgs geometry_msgs)
 
     # 지형 플래너 ROS 노드: elevation map + WBC 상태 구독 → Solve → LocomotionPlan 발행.
     add_executable(terrain_planner_node src/terrain_planner_node.cpp)
@@ -178,8 +196,10 @@ if(NOT B2_TERRAIN_STANDALONE)
             rclcpp std_msgs geometry_msgs nav_msgs grid_map_msgs visualization_msgs)
         target_link_libraries(planner_retry_test tamols_sqp ${cpp_typesupport_target})
         add_test(NAME planner_retry_test COMMAND planner_retry_test)
-        add_test(NAME elevation_input_adapter_test COMMAND ${Python3_EXECUTABLE}
-            ${CMAKE_CURRENT_SOURCE_DIR}/development/tests/elevation_input_adapter_test.py)
+        if(EXISTS "${B2_INPUT_ADAPTER}")
+            add_test(NAME elevation_input_adapter_test COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/development/tests/elevation_input_adapter_test.py)
+        endif()
         set_tests_properties(planner_retry_test PROPERTIES TIMEOUT 20
             ENVIRONMENT "ROS_DOMAIN_ID=189;ROS_LOCALHOST_ONLY=1;ROS_LOG_DIR=/tmp/planner-retry-test;OPENBLAS_NUM_THREADS=1;OMP_NUM_THREADS=1;LD_LIBRARY_PATH=$<TARGET_FILE_DIR:tamols_sqp>:$ENV{LD_LIBRARY_PATH}")
     endif()
@@ -189,6 +209,6 @@ if(NOT B2_TERRAIN_STANDALONE)
     ament_export_include_directories(include)
     ament_export_libraries(tamols_sqp)
     ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
-    ament_export_dependencies(Eigen3 rosidl_default_runtime)
+    ament_export_dependencies(Eigen3)
     ament_package()
 endif()

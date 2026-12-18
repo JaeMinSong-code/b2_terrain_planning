@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """독립된 센서 시계의 수신 시각 정렬과 원본 시각 모드를 검증한다."""
 from collections import deque
+from contextlib import ExitStack
 import copy
 import json
+import os
 from pathlib import Path
 import struct
 from types import SimpleNamespace
@@ -19,11 +21,35 @@ from nav_msgs.msg import Odometry
 from sensor_msgs.msg import PointCloud2
 from tf2_ros import TransformException
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+PACKAGE = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PACKAGE / 'scripts'))
+sys.path.insert(0, str(PACKAGE.parents[1] / 'b2_deploy_ws/scripts/_internal'))
 import elevation_input_adapter as adapter
 
 
 class ElevationInputAdapterTest(unittest.TestCase):
+    def test_cloud_subscription_ownership(self):
+        with ExitStack() as stack:
+            logs = stack.enter_context(tempfile.TemporaryDirectory())
+            stack.enter_context(patch.dict(os.environ, ROS_LOCALHOST_ONLY='1', ROS_LOG_DIR=logs))
+            adapter.rclpy.init(args=[], domain_id=188)
+            stack.callback(adapter.rclpy.shutdown)
+            for options, expected in [({}, 1), ({'subscribe_cloud': False}, 0)]:
+                with self.subTest(options=options), ExitStack() as cleanup:
+                    node = adapter.ElevationInputAdapter(**options)
+                    cleanup.callback(node.destroy_node)
+                    topics = [sub.topic_name for sub in node.subscriptions]
+                    self.assertEqual(topics.count(node.cfg['cloud_topic']), expected)
+                    self.assertIn(node.cfg['odom_topic'], topics)
+                    self.assertIn(node.cfg['state_topic'], topics)
+                    cloud = PointCloud2()
+                    cloud.header.stamp = Time(sec=1)
+                    cloud.header.frame_id = 'lidar'
+                    with patch.object(node, 'process') as process:
+                        node.on_cloud(cloud)
+                    process.assert_called_once_with()
+                    self.assertIs(node.clouds[-1][-1], cloud)
+
     def fixture(self, receive=True, stamp=231):
         cloud = PointCloud2()
         cloud.header.stamp = Time(sec=stamp)
@@ -233,7 +259,7 @@ class SelfFilterTest(unittest.TestCase):
         self.joints = np.tile(np.deg2rad([0., 44.30, -85.94]), (4, 1))
         self.nominal = self.kinematics.feet(self.joints)
         self.node = SimpleNamespace(
-            cfg={'self_filter.joint_max_age': .15},
+            cfg={'self_filter.joint_max_age': .15, 'crop_half_extent': 0.0},
             robot_filter=self.robot_filter, joint_history=JointHistory(),
             foot_radius=.032, filter_markers=Mock(), filter_status=Mock())
         self.node.publish_filter_markers = lambda *args: (
@@ -298,6 +324,48 @@ class SelfFilterTest(unittest.TestCase):
         base = next(box for box in boxes if box.name == 'base_link')
         self.assertAlmostEqual(base.lower[2], -.144984, places=6)
         self.assertGreaterEqual(base.upper[2], .22851)
+
+    def test_hierarchy_matches_all_link_and_foot_checks(self):
+        from elevation_self_filter import keep_external_points
+        rng = np.random.default_rng(42)
+        for height in (.17851, .42):
+            for _ in range(5):
+                joints = self.joints + rng.uniform(-.45, .45, (4, 3))
+                boxes, feet = self.robot_filter.regions(joints, height)
+                points = np.vstack([rng.uniform(-.75, .75, (3000, 3)), feet,
+                                    *(box.corners() for box in boxes)])
+                expected = np.ones(len(points), dtype=bool)
+                for box in boxes:
+                    local = (points - box.transform[:3, 3]) @ box.transform[:3, :3]
+                    expected &= ~np.all((local >= box.lower - 1e-9)
+                                        & (local <= box.upper + 1e-9), axis=1)
+                for foot in feet:
+                    expected &= np.sum((points - foot)**2, axis=1) > .032**2
+                actual = keep_external_points(points, boxes, feet, .032)
+                np.testing.assert_array_equal(actual, expected)
+
+    def test_foot_sphere_outside_link_bounds(self):
+        from elevation_self_filter import keep_external_points
+        points = np.array([[1., 0., 0.], [1.125, 0., 0.], [1.126, 0., 0.]])
+        feet = np.array([[1., 0., 0.]])
+        np.testing.assert_array_equal(keep_external_points(points, [], feet, .125),
+                                      [False, False, True])
+
+    def test_crop_before_self_filter_and_skip_unobserved_markers(self):
+        self.node.cfg['crop_half_extent'] = 1.
+        self.node.filter_markers.get_subscription_count.return_value = 0
+        self.node.joint_history.append(100., self.joints)
+        points = np.array([[.5, 0., 0.], [.51, 0., 0.], [-.5, 0., 0.]])
+        with patch.object(adapter, 'keep_external_points',
+                          wraps=adapter.keep_external_points) as check, patch.object(
+                              adapter, 'Marker', side_effect=AssertionError('unused marker')):
+            result = adapter.ElevationInputAdapter.filter_self_points(
+                self.node, points, np.array([.5, 0., 0.]), np.array([0., 0., 0., 1.]),
+                Time(sec=100))
+        np.testing.assert_array_equal(check.call_args.args[0], [[1., 0., 0.], [0., 0., 0.]])
+        np.testing.assert_array_equal(result, points[:1])
+        self.node.filter_markers.publish.assert_not_called()
+        self.node.filter_status.publish.assert_called_once()
 
     def test_all_visual_bounds_follow_moving_links(self):
         from elevation_self_filter import keep_external_points

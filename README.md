@@ -10,15 +10,23 @@ ROS 2 Humble과 맵용 CUDA·CuPy 환경이 필요하다. [의존성·환경 설
 
 ### 최초 빌드 — 의존 패키지 포함
 
-형제 `b2_deploy_ws`와 같은 `src`에 두고 [공통 의존성](../b2_deploy_ws/README.md)을 준비합니다.
-RBDL·OSQP는 workspace의 `scripts/setup.sh`가 설치하며 제어기와 같은 설치본을 사용합니다.
+PC5에서 workspace의 공통 RBDL·OSQP와 GPU 지도 환경을 준비합니다.
 
 ```bash
 cd ~/kiro_quad_ws
-./src/b2_deploy_ws/scripts/b2/b2_build.sh --tamols
+./scripts/setup.sh --planning
+./scripts/b2/b2_run_planning.sh --dry-run
 ```
 
-산출물은 workspace의 `build`·`install`·`log` 아래 `b2_sim`에 생깁니다.
+PC5는 `b2_deploy_ws` 없이 `install/b2_remote`에 빌드합니다. 재빌드는
+`./scripts/b2/b2_build.sh --planning`을 사용합니다. 실기 실행은
+`./scripts/b2/b2_run_planning.sh`이며 `--elevation-only`로 지도만 실행할 수 있습니다.
+PC4의 `--control` 빌드는 `B2_TERRAIN_INPUT_ONLY=ON`을 colcon 환경과 CMake에 지정합니다.
+동일한 보행 메시지와 LiDAR 입력 설정·필터·모델만 설치하고 TAMOLS와 CuPy는 빌드하지 않습니다.
+입력 어댑터는 PC4에 있습니다. PC5의 launch는 `nodes:=mapping`으로 실행합니다.
+
+아래는 `--all`로 설치한 개발 PC의 `b2_sim` 통합 환경 기준입니다.
+이 환경에서는 `b2_deploy_ws`의 입력 어댑터도 함께 설치합니다.
 
 ### 코드·설정 변경 후 — 이 패키지만 재빌드
 
@@ -42,7 +50,7 @@ MODE=real INTERFACE=enp3s0 RVIZ=1 ./b2_terrain_planner/scripts/run_elevation.sh
 ```
 
 제어기와 함께 쓰는 통합 실행(`b2_run_robot.sh --elevation` + `b2_run_laptop.sh --elevation`)은
-PC4의 `sensor_adapter` 안에서 지도 입력을 처리한다. 노트북이 `nodes:=mapping`(지도 노드·RViz)을
+PC4의 `lidar_adapter.py` 안에서 지도 입력을 처리한다. 노트북이 `nodes:=mapping`(지도 노드·RViz)을
 실행하고, 로봇은 지도 범위로 자르고 솎은 `/elevation/points`와 `/elevation/tf`를 보낸다. 기본값 `all`은 위 명령처럼 한 PC에서 모두 실행한다.
 
 ## 3. 시뮬 맵 실행

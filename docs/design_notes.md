@@ -49,7 +49,10 @@ B2 맵은 `b2_terrain_planner/config/b2_terrain.yaml`의
 `mapping.publishers.elevation_map_raw.publish_on_update: true`로 융합 직후 발행합니다.
 고정 20Hz 타이머를 기다리거나 같은 지도를 반복 직렬화하지 않고, 처리 가능한 센서
 입력 속도를 따릅니다. 입력 adapter와 맵 runner의 대기 점군은 각각 최신 한 개입니다.
-PC4 통합 실행은 `ElevationInputAdapter(subscribe_cloud=False)`로 생성해 센서 어댑터가
+입력 어댑터의 원본은 `b2_deploy_ws/scripts/_internal/elevation_input_adapter.py`에 있다.
+지도 단독 빌드는 이 원본을 `lib/b2_terrain_planner`에 설치해 기존 launch와
+`ros2 run b2_terrain_planner elevation_input_adapter.py` 명령을 유지한다.
+PC4 통합 실행은 `ElevationInputAdapter(subscribe_cloud=False)`로 생성해 LiDAR 어댑터가
 RESPLE과 공유하는 원본을 `on_cloud`에 전달합니다. 단독 실행은 기존처럼 직접 구독합니다.
 adapter는 점군 수신 및 필요한 odom 도착 시 바로 처리하고, runner도 수신 시 바로
 융합합니다. 기존 20ms/10ms 타이머는 TF·odom 대기 중 재시도용으로 유지합니다.
@@ -1547,7 +1550,10 @@ ros2 topic hz /elevation_mapping_node/elevation_map_raw
   현재 관절 데이터 경로를 재사용하므로 개별 다리 TF 발행에 의존하지 않는다. HOME에서도 동작한다.
 - 발 구 반경 원본은 `planner.common.foot_radius`(0.032 m)이며 설정 생성기가 adapter에도
   전달한다. 여기에 `foot_padding`을 더하고 발 visual 박스와 합집합으로 제거한다.
-- 관절 입력에는 stamp가 없어 노트북 수신 시각을 기록한다. 보간 가능한 두 표본이 있으면
+- 점군은 몸통 좌표로 한 번 변환해 XY 관심 영역을 먼저 자른다. 몸통 안에 완전히 포함된
+  영역은 중복 검사하지 않는다. 전체·다리별·링크별 AABB로 후보를 좁히고 남은 점에만
+  링크 방향 박스와 발 구 판정을 적용한다. 복셀 평균은 기존 센서 좌표로 계산한다.
+- 관절 입력에는 stamp가 없어 입력 노드의 수신 시각을 기록한다. 보간 가능한 두 표본이 있으면
   관절각을 보간하고, 없으면 점군보다 앞선 최근 측정을 사용한다. 다음 관절 표본을 기다려
   지도 갱신을 지연시키지 않는다. 측정이 없거나 `self_filter.joint_max_age` 기본 0.15 s를
   넘으면 **해당 스캔의 지도 입력을 보류**하고 마커를 지운다. 대기 한도 `queue_wait`가
@@ -1556,7 +1562,8 @@ ros2 topic hz /elevation_mapping_node/elevation_map_raw
 - 입력 frame/odom 불연속 reset은 관절 이력도 지운다. 모든 점이 제거된 스캔은 빈 점군을
   GPU에 전달하지 않고 다음 스캔을 처리한다. 이미 지형에 반영된 값은 필터로 지우지 않는다.
 - `/elevation/self_filter` MarkerArray는 `elevation_base` 좌표에 링크별 박스 테두리와 발 구를
-  표시한다. 실제 필터와 같은 경계를 사용한다. `/elevation/self_filter_status`에서 제거 수,
+  표시한다. 구독자가 있을 때만 같은 필터 경계로 마커를 만든다.
+  `/elevation/self_filter_status`에서 관심 영역 내 제거 수,
   `visual_links=31`, `measured_feet=4/4`를 확인한다. 관절 누락/만료 시에는
   `cloud withheld; measured_feet=0/4`로 표시한다. RViz `SelfFilter` 체크는 표시만 바꾸며
   실제 필터는 YAML로 설정한다.

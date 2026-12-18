@@ -225,22 +225,77 @@ class JointHistory:
         return None
 
 
+def _in_box(points, lower, upper):
+    x, y, z = points.T
+    return ((x >= lower[0]) & (x <= upper[0]) &
+            (y >= lower[1]) & (y <= upper[1]) &
+            (z >= lower[2]) & (z <= upper[2]))
+
+
 def keep_external_points(points_body, boxes, feet, foot_radius):
-    """링크 방향 박스와 발 구 내부·경계만 제외한다. 배 아래 빈 공간은 보존한다."""
-    inside = np.zeros(len(points_body), dtype=bool)
-    # 로봇 주변 점만 정밀 판정해 원거리 LiDAR 점군의 링크별 변환 비용을 줄인다.
-    if boxes:
-        corners = np.concatenate([box.corners() for box in boxes])
-        candidates = np.flatnonzero(np.all(
-            (points_body >= corners.min(axis=0) - 1e-9)
-            & (points_body <= corners.max(axis=0) + 1e-9), axis=1))
-        for box in boxes:
-            local = ((points_body[candidates] - box.transform[:3, 3])
-                     @ box.transform[:3, :3])
-            selected = np.all((local >= box.lower - 1e-9)
-                              & (local <= box.upper + 1e-9), axis=1)
-            inside[candidates[selected]] = True
-    for foot in feet:
-        delta = points_body - foot
-        inside |= np.einsum('ij,ij->i', delta, delta) <= foot_radius ** 2
-    return ~inside
+    """전체·다리별·링크별 AABB로 후보를 좁힌 뒤 원래의 OBB와 발 구를 판정한다."""
+    keep = np.ones(len(points_body), dtype=bool)
+    if not len(points_body) or (not boxes and not len(feet)):
+        return keep
+
+    # 회전한 박스의 몸통 축 반폭은 |R| @ half다. 정밀 판정의 경계 여유도
+    # 함께 회전하고 반올림 오차는 후보 선별에만 추가한다.
+    lower = np.array([box.lower for box in boxes]).reshape(-1, 3) - 1e-9
+    upper = np.array([box.upper for box in boxes]).reshape(-1, 3) + 1e-9
+    rotations = np.array([box.transform[:3, :3] for box in boxes]).reshape(-1, 3, 3)
+    offsets = np.array([box.transform[:3, 3] for box in boxes]).reshape(-1, 3)
+    centers = offsets + np.einsum('ijk,ik->ij', rotations, (upper + lower) * .5)
+    half = np.einsum('ijk,ik->ij', np.abs(rotations), (upper - lower) * .5)
+    feet = np.asarray(feet).reshape(-1, 3)
+    low = np.concatenate((centers - half, feet - foot_radius)) - 1e-12
+    high = np.concatenate((centers + half, feet + foot_radius)) + 1e-12
+    ids = np.flatnonzero(_in_box(points_body, low.min(axis=0), high.max(axis=0)))
+    if not len(ids):
+        return keep
+
+    points = points_body[ids]
+    inside = np.zeros(len(points), dtype=bool)
+    active = np.ones(len(low), dtype=bool)
+    for i, box in enumerate(boxes):
+        if box.name == 'base_link' and np.array_equal(box.transform, np.eye(4)):
+            inside = _in_box(points, lower[i], upper[i])
+            # padding·센서 높이·관절 자세가 달라져도 완전히 포함된 영역만 건너뛴다.
+            active = ~np.all((low >= lower[i]) & (high <= upper[i]), axis=1)
+            active[i] = False
+            break
+    if inside.all():
+        keep[ids] = False
+        return keep
+
+    # 발 구는 발 링크 박스 밖까지 나올 수 있어 별도의 후보 영역으로 포함한다.
+    legs = ('FL', 'FR', 'RL', 'RR')
+    groups = {}
+    for i in np.flatnonzero(active):
+        group = 'body'
+        if i < len(boxes):
+            prefix = boxes[i].name.partition('_')[0]
+            if prefix in legs:
+                group = prefix
+        elif i - len(boxes) < len(legs):
+            group = legs[i - len(boxes)]
+        groups.setdefault(group, []).append(i)
+
+    for indices in groups.values():
+        group_mask = _in_box(points, low[indices].min(axis=0), high[indices].max(axis=0))
+        candidates = np.flatnonzero(group_mask & ~inside)
+        if not len(candidates):
+            continue
+        subset = points[candidates]
+        for i in indices:
+            selected = candidates[~inside[candidates] & _in_box(subset, low[i], high[i])]
+            if not len(selected):
+                continue
+            if i < len(boxes):
+                local = (points[selected] - offsets[i]) @ rotations[i]
+                hit = _in_box(local, lower[i], upper[i])
+            else:
+                delta = points[selected] - feet[i - len(boxes)]
+                hit = np.einsum('ij,ij->i', delta, delta) <= foot_radius ** 2
+            inside[selected[hit]] = True
+    keep[ids[inside]] = False
+    return keep

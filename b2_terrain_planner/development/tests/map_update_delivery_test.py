@@ -17,6 +17,7 @@ from rclpy.qos import ReliabilityPolicy
 
 package = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(package / 'scripts'))
+sys.path.insert(0, str(package.parents[1] / 'b2_deploy_ws/scripts/_internal'))
 from elevation_mapping_runner import StrictElevationMappingNode
 from elevation_input_adapter import ElevationInputAdapter
 from generate_config import generate_configs

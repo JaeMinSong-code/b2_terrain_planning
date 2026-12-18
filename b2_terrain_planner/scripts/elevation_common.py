@@ -102,6 +102,11 @@ def decode_xyz(msg):
     return xyz[np.isfinite(xyz).all(axis=1)]
 
 
+def crop_mask(body, half_extent):
+    """몸통 좌표에서 경계를 포함한 XY 정사각형 안의 점을 선택한다."""
+    return (np.abs(body[:, 0]) <= half_extent) & (np.abs(body[:, 1]) <= half_extent)
+
+
 def reduce_points(points, sensor_position, sensor_quaternion, half_extent, voxel_size):
     """센서 좌표 점군을 몸통 기준 정사각 영역으로 자르고 voxel 평균으로 솎는다.
 
@@ -116,8 +121,7 @@ def reduce_points(points, sensor_position, sensor_quaternion, half_extent, voxel
             raise ValueError('crop half extent and voxel size must be finite and non-negative')
     if half_extent > 0 and len(points):
         body = points @ rotation(sensor_quaternion).T + np.asarray(sensor_position, dtype=float)
-        points = points[(np.abs(body[:, 0]) <= half_extent)
-                        & (np.abs(body[:, 1]) <= half_extent)]
+        points = points[crop_mask(body, half_extent)]
     if voxel_size > 0 and len(points):
         cells = np.floor(points / voxel_size).astype(np.int64)
         cells -= cells.min(axis=0)

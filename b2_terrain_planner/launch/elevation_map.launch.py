@@ -49,6 +49,7 @@ def launch_nodes(context):
                              'odom.frame_id': 'odom', 'odom.child_frame_id': 'base_link'}],
                 additional_env={'PKIRO_ROBOT_BACKEND': 'mujoco'}))
     if selection in ('input', 'all'):
+        # deploy의 입력 어댑터를 지도 단독 빌드에서도 제공하는 실행 경로다.
         nodes.append(Node(package='b2_terrain_planner', executable='elevation_input_adapter.py',
                           prefix=[python], parameters=input_parameters, output='screen'))
     if selection in ('mapping', 'all'):
