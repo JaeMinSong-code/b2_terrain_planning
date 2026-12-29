@@ -89,10 +89,16 @@ mapping:
   policy_crop_resolution: 0.05
   policy_crop_fps: 50.0
 
-  # 입력: MuJoCo LiDAR 점군. sensor_data QoS(best_effort)로 구독됨(퍼블리셔와 일치).
+  # 센서별로 원점을 유지한다. launch가 LiDAR 입력을 /elevation/points로 지정한다.
   subscribers:
     lidar:
       topic_name: '/lidar/points'
+      data_type: pointcloud
+    front_depth:
+      topic_name: '/elevation/front_depth/points'
+      data_type: pointcloud
+    rear_depth:
+      topic_name: '/elevation/rear_depth/points'
       data_type: pointcloud
 
   # 출력: planner 입력 겸 RViz 확인용 raw 맵(높이·유효성·분산).

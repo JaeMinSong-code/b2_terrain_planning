@@ -73,6 +73,22 @@ def main():
         assert sink.messages[-1].header.stamp == first.header.stamp
         second = make_cloud(now + 100000000)
         third = make_cloud(now + 200000000)
+        # 센서마다 최신 촬영 시각과 광선 원점을 유지하며 LiDAR 갱신당 한 번 융합한다.
+        for key, x in [('front_depth', 1.45), ('rear_depth', -1.45)]:
+            assert mapper._pointcloud_subs[key].qos_profile.depth == 1
+            tf = TransformStamped()
+            tf.header.stamp = second.header.stamp
+            tf.header.frame_id = 'elevation_base'
+            tf.child_frame_id = key
+            tf.transform.translation.x = x
+            tf.transform.translation.z = .1
+            tf.transform.rotation.w = 1.
+            mapper._tf_buffer.set_transform(tf, 'delivery_test')
+            depth = create_cloud_xyz32(Header(stamp=second.header.stamp, frame_id=key),
+                                       [[0., 0., -.65]])
+            mapper.pointcloud_callback(depth, key)
+        assert len(sink.messages) == 1
+        before = mapper._pointcloud_process_counter
         mapper.pointcloud_callback(second, 'lidar')
         mapper.pointcloud_callback(third, 'lidar')
         assert len(mapper.pending_clouds) == 1
@@ -84,6 +100,14 @@ def main():
         print('warm fusion + immediate publish ms', (time.perf_counter()-begin)*1000)
         assert len(sink.messages) == 2
         assert sink.messages[-1].header.stamp == third.header.stamp
+        assert mapper._pointcloud_process_counter == before + 3
+        assert not mapper.pending_depth
+        # LiDAR 점군과 초기화 영역 밖에서 두 카메라가 관측한 셀을 확인한다.
+        grid = mapper._map
+        for x in (1.45, -1.45):
+            col = int((x - grid.center[0].item()) / grid.resolution + grid.cell_n / 2)
+            row = int(-grid.center[1].item() / grid.resolution + grid.cell_n / 2)
+            assert grid.elevation_map[2, row-1:row+2, col-1:col+2].max().item() > .5
         assert sink.messages[-1].layers == ['elevation', 'is_valid', 'variance']
         mapper.flush_inputs()
         assert len(sink.messages) == 2, 'no input must not duplicate the map'

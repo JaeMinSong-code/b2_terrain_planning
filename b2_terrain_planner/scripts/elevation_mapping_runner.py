@@ -39,6 +39,7 @@ from elevation_common import decode_xyz, rotation, flat_ground_height
 class StrictElevationMappingNode(ElevationMappingNode):
     def __init__(self):
         self.pending_clouds = deque(maxlen=1)
+        self.pending_depth = {}
         self.last_accepted = 0.0
         super().__init__()
         self.initializer_pending = self.use_initializer_at_start
@@ -102,7 +103,7 @@ class StrictElevationMappingNode(ElevationMappingNode):
 
     def create_subscription(self, msg_type, topic, callback, qos_profile, **kwargs):
         # CuPy의 센서 기본값(depth 5) 대신 지도 입력만 DDS에서 최신 스캔 하나를 유지한다.
-        if msg_type is PointCloud2 and topic == self.my_subscribers.get('lidar', {}).get('topic_name'):
+        if msg_type is PointCloud2:
             qos_profile = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
         return super().create_subscription(msg_type, topic, callback, qos_profile, **kwargs)
 
@@ -148,6 +149,9 @@ class StrictElevationMappingNode(ElevationMappingNode):
                    self.param.policy_crop_fps))
 
     def pointcloud_callback(self, msg, sub_key):
+        if sub_key in ('front_depth', 'rear_depth'):
+            self.pending_depth[sub_key] = msg
+            return
         self.pending_clouds.append((time.monotonic(), msg, sub_key))
         self.flush_inputs()
 
@@ -168,6 +172,16 @@ class StrictElevationMappingNode(ElevationMappingNode):
         # T3(지연 계측): 스캔 수신→맵 반영까지 처리 시간. 크롭은 policy_crop_fps
         # 타이머로 발행되므로 scan→crop 최대 지연 ≈ 처리시간 + 크롭 주기.
         t0 = time.perf_counter()
+        # 카메라와 LiDAR는 광선 원점이 다르다. 촬영 시각의 TF로 각각 융합하되
+        # 지도 발행과 초기화는 LiDAR 기준을 유지하고 카메라를 기다리지 않는다.
+        stamp = rclpy.time.Time.from_msg(msg.header.stamp)
+        for side, cloud in list(self.pending_depth.items()):
+            age = (stamp - rclpy.time.Time.from_msg(cloud.header.stamp)).nanoseconds
+            if age < 0:
+                continue
+            del self.pending_depth[side]
+            if age <= 300_000_000:
+                super().pointcloud_callback(cloud, side)
         super().pointcloud_callback(msg, key)
         self.relevel_from_support()
         self._publish_updated_maps()
@@ -377,6 +391,7 @@ class StrictElevationMappingNode(ElevationMappingNode):
     def handle_clear_map(self, request, response):
         self.last_accepted = 0.0
         self.pending_clouds.clear()
+        self.pending_depth.clear()
         response = super().handle_clear_map(request, response)
         if response.success:
             self.initializer_pending = self.use_initializer_at_start

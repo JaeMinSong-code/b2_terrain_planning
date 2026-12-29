@@ -45,7 +45,9 @@ cd ~/kiro_quad_ws
 ./scripts/b2/b2_planning.sh
 ```
 
-PC4의 `b2_control.sh`가 보낸 `/elevation/points`와 `/elevation/tf`로 지도를 만듭니다.
+PC4의 `b2_control.sh`가 보낸 LiDAR 점군(`/elevation/points`)과 필터링한 전후방 깊이 점군
+(`/elevation/front_depth/points`, `/elevation/rear_depth/points`)을 센서별 `/elevation/tf`로 지도에 융합합니다.
+시뮬에서도 같은 입력을 사용합니다. 깊이 점군이 없을 때도 LiDAR로 지도를 갱신합니다.
 TAMOLS는 지도와 `/robot/locomotion_state`를 받아 `/terrain_planner/plan`을 발행합니다.
 rosbag 기록은 기본으로 꺼져 있습니다. 관제에서 지도를 보려면 `./scripts/b2/b2_gui.sh --rviz`를 실행합니다.
 

@@ -60,10 +60,14 @@ adapter는 점군 수신 및 필요한 odom 도착 시 바로 처리하고, runn
 초기화 규칙을 유지합니다. 맵과 TAMOLS 계산을 서로 동기화하거나 새 발행 거부 조건을
 추가하지 않습니다. 점군이 끊기면 새 지도도 없으며 planner의 기존 계획 처리가 적용됩니다.
 
-B2 지도 노드는 `subscribers.lidar.topic_name`(실기 `/elevation/points`)을
+B2 지도 노드는 LiDAR(`/elevation/points`)와 두 카메라의 점군
+(`/elevation/front_depth/points`, `/elevation/rear_depth/points`)을
 `BEST_EFFORT`, `KEEP_LAST`, depth 1로 구독합니다. CuPy의 기본 센서 큐는 깊이가 5여서
 융합이 밀리면 이전 점군도 처리합니다. B2에서는 DDS 수신 큐와 TF 대기 큐에 각각 최신
-점군 하나만 남깁니다. 지도 발행 깊이는 1이며 raw 3개 층을 GPU에서 한 번에 복사합니다.
+점군 하나씩만 남깁니다. 새 LiDAR 스캔을 처리할 때 촬영 시각이 스캔보다 늦지 않고
+시차가 300 ms 이내인 카메라 점군을 먼저 반영합니다. 카메라별 원점으로 광선 정리를
+수행하며 해당 시각의 TF가 없으면 카메라 입력을 건너뜁니다. 초기화와 지도 발행은
+기존 LiDAR 주기와 시각을 유지합니다. 지도 발행 깊이는 1이며 raw 3개 층을 GPU에서 한 번에 복사합니다.
 구독 설정 변경 후 PC5에서 `./scripts/b2/b2_build.sh --planning`으로 빌드하고 맵 노드를 재시작합니다.
 검증은 기존 ROS·CuPy Python 환경에서
 `python b2_terrain_planner/development/tests/map_update_delivery_test.py b2_terrain_planner`
