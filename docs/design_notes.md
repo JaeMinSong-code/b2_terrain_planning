@@ -4,8 +4,8 @@
 README는 패키지 개요·의존성·빌드·사용 명령만 담고, 알고리즘 근거·구현 경계·검증
 기록·진단 토픽·맵 런타임 절차·평지 검증 같은 자세한 내용은 모두 여기에 둔다.
 
-맵 실행기는 환경변수로 설정하는 단일 스크립트 `scripts/run_elevation.sh`다. 과거 문서에
-나오던 플래그는 다음 환경변수에 대응한다(자세한 내용은 README의 환경변수 표 참고).
+PC5에서는 workspace의 `scripts/b2/b2_planning.sh`를 실행한다. 개별 지도 진단용
+`b2_terrain_planner/scripts/run_elevation.sh`는 아래 환경변수로 설정한다.
 
 | 과거 플래그 | 환경변수 |
 | --- | --- |
@@ -70,10 +70,9 @@ B2 지도 노드는 `subscribers.lidar.topic_name`(실기 `/elevation/points`)�
 및 `initializer_gpu_test.py`를 같은 인자로 실행합니다. GPU 테스트는 별도 ROS 도메인으로
 실행하여 사용 중인 시뮬레이션과 분리합니다.
 
-WBC와 함께 사용하는 통합 실행은 `b2_deploy_ws/scripts/run_laptop.sh`가 담당한다.
-GUI·RViz·지도·TAMOLS·시각화 TF를 함께 실행하고, 지도 입력은 `/kf/odom`으로 맞춘다.
-로봇 측은 `b2_deploy_ws/scripts/run_robot.sh`로 실행한다(개발 PC 기본 MuJoCo).
-자세한 사용법은 [두 역할 실행 문서](../../b2_deploy_ws/docs/two_process_runtime.md)를 따른다.
+실기에서는 PC4의 `scripts/b2/b2_control.sh`가 지도 입력을 보내고 PC5의
+`scripts/b2/b2_planning.sh`가 지도와 TAMOLS를 실행한다. 관제는 `scripts/b2/b2_run.sh --gui --rviz`로 실행한다.
+개발 PC에서는 `scripts/b2/b2_run.sh --sim --gui --planning --resple --rviz`로 함께 실행한다.
 통합 설정에서는 로봇이 제어권을 검증해 발행한 `/robot/locomotion_command`
 (`geometry_msgs/TwistStamped`)를 속도 목표로 사용한다. `base_heading`의 수평 전후/좌우
 속도와 yaw 속도이며, 기본 0.25초 동안 새 명령이 없으면 0으로 처리한다.
@@ -108,14 +107,14 @@ RViz `MarkerArray`만 로컬 발행 시각을 사용한다. `TAMOLS_SOLVE.state_
 지도를 최대 10 Hz로 발행한다(reliable/transient-local, 마지막 1개). 원본 지도 시각과
 좌표를 유지하며 `elevation`의 미관측 셀은 NaN이다. solve 완료 시 계산 지도
 `h`, `h_s1`, `h_s2`와 원본 마스크 `observed`를 함께 발행한다. 새 입력이 없으면 마지막 지도를 유지한다.
-비평지 sim `--tamols --rviz`의 기본 표시는 `RawElevationMap`이며,
+비평지 sim `--planning --rviz`의 기본 표시는 `RawElevationMap`이며,
 `CorrectedElevationMap`을 별도로 켜서 실제 SQP 입력과 비교한다.
 지지 패치는 반폭 0.025 m, 수명 5초이며 원본 지도는 유지한다.
-sim `--tamols`는 원본·보정 지도와 발 상태·odom 전체 메시지를 deploy의
-`runtime_logs/map_history_*` rosbag으로 기록한다. 원본 지도 보정이나 보행 개선 자체를 뜻하지 않는다.
+시뮬레이션에서 `--planning`을 사용하면 원본·보정 지도와 발 상태·odom 전체 메시지를
+`runtime_logs/tamols_*` rosbag으로 기록한다. 원본 지도 보정이나 보행 개선 자체를 뜻하지 않는다.
 아래의 GT/실기 센서 전용 맵 실행은 개별 진단용 경로다.
 
-평지 알고리즘 검증은 두 실행기에 모두 `--flat`을 붙인다. 별도 평면 MuJoCo XML과
+평지 알고리즘 검증은 시뮬레이션 명령에 `--xml flat`을 붙인다. 별도 평면 MuJoCo XML과
 기존 LiDAR/CuPy 지도를 사용하고, 입력 GridMap의 구조를 유지한 채 높이·분산·유효성만
 평탄화한다. 평면 높이는 확인 지지발의 지면 높이를 변화율 제한으로 추적해 odometry 드리프트를 반영한다.
 초기화와 후속 갱신 모두 확인 지지발 중심에서 `foot_radius`를 뺀 지면 높이를 사용한다. TAMOLS와 RViz는 `/terrain_planner/elevation_map_flat`을 받는다.
@@ -1295,7 +1294,7 @@ cd src/b2_terrain_planning/b2_terrain_planner
 
 # MuJoCo는 일반 workspace 빌드/설치본을 사용한다.
 # 별도 터미널에서 실행한 뒤 아래 지도만 연결한다.
-../../b2_deploy_ws/scripts/run_robot.sh --flat
+../../../scripts/b2/b2_run.sh --sim --xml flat
 
 # 이미 실행 중인 MuJoCo의 센서에 연결 (새 시뮬을 띄우지 않음)
 RVIZ=1 ./scripts/run_elevation.sh
@@ -1306,9 +1305,9 @@ MODE=real RVIZ=1 ./scripts/run_elevation.sh
 MODE=real RVIZ=1 INPUT_CONFIG=/absolute/path/b2_sensor_input.yaml ./scripts/run_elevation.sh
 ```
 
-시뮬의 `--xml`, `--headless`는 `run_robot.sh` 옵션이다.
+시뮬의 `--xml`, `--headless`는 `b2_run.sh --sim` 옵션이다.
 지도 실행기의 `START_SIM=1`은 선택한 workspace install의 `b2_deploy` 실행파일을 찾는다.
-GT 지도 단독 진단에서만 사용하며 WBC 보행은 두 역할 실행기를 사용한다.
+GT 지도 단독 진단에서만 사용하며 WBC 보행은 통합 시뮬레이션 명령을 사용한다.
 
 ROS 산출물은 워크스페이스의 `build/`, `install/`, `log/` 아래 `b2_sim`에 저장한다.
 맵·planner 전용 빌드 wrapper와 별도 맵 설치 경로는 사용하지 않는다.
@@ -1637,23 +1636,22 @@ GT는 초기 위치·yaw를 임의로 0으로 재설정하지 않는다. 맵 어
 
 ### 실행
 
-workspace 루트에서 두 터미널에 각각 실행한다. 기존 역할 실행기는 먼저 종료한다.
+workspace 루트에서 실행한다.
 
 ```bash
-./src/b2_deploy_ws/scripts/run_robot.sh --flat
-./src/b2_deploy_ws/scripts/run_laptop.sh --flat
+./scripts/b2/b2_run.sh --sim --gui --planning --resple --xml flat --rviz
 ```
 
-GUI에서 INIT → HOME 완료 후 약 3초간 몸통을 안정시킨 뒤 WBC Control로 진입한다.
+GUI에서 INIT → HOME 완료 후 약 3초간 몸통을 안정시킨 뒤 Vision WBC로 진입한다.
 지도 노드의 `Flat map tracking observations: offset=...` 로그를 확인한 뒤 KEYBOARD로 명령을 준다.
-WBC를 재초기화하는 시험은 노트북 실행기도 재시작한다.
+WBC를 재초기화하는 시험은 통합 시뮬레이션을 재시작한다.
 
 `b2_flat.xml`은 원래 로봇 동역학을 유지한 별도 평지 scene이다. 실제 바닥은 Z=0이고,
 지도는 WBC의 KF odom 좌표에서 네 발 링크 높이를 기준으로 한다. 서로 원점이 달라
 지도 Z가 약 -0.48 m이어도 정상이다. 기존 점군/KF 입력을 유지하고 GT odometry를 쓰지 않는다.
 기존에 선택한 발 링크 원점=지면 가정을 유지하므로 물리적 발 두께 문제는 시험 범위 밖이다.
 
-`--flat`도 기존 LiDAR → 입력 어댑터 → CuPy elevation map을 실행한다.
+`--xml flat`도 기존 LiDAR → 입력 어댑터 → CuPy elevation map을 실행한다.
 `flat_elevation_map.py`는 `/elevation_mapping_node/elevation_map_raw`를 구독해
 `/terrain_planner/elevation_map_flat`에 평탄화 복사본을 발행한다. TAMOLS와 RViz가
 이 출력을 사용한다. 원본 지도의 header/frame/stamp, info/pose/크기/해상도,

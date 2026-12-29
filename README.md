@@ -15,12 +15,11 @@ PC5에서 workspace의 공통 RBDL·OSQP와 GPU 지도 환경을 준비합니다
 ```bash
 cd ~/kiro_quad_ws
 ./scripts/setup.sh --planning
-./scripts/b2/b2_run.sh --planning --dry-run
+./scripts/b2/b2_planning.sh --dry-run
 ```
 
 PC5는 `b2_deploy_ws` 없이 `install/b2_remote`에 빌드합니다. 재빌드는
-`./scripts/b2/b2_build.sh --planning`을 사용합니다. 실기 실행은
-`./scripts/b2/b2_run.sh --planning`이며 `--no-tamols`로 지도만 실행할 수 있습니다.
+`./scripts/b2/b2_build.sh --planning`을 사용합니다.
 PC4의 `--control` 빌드는 `B2_TERRAIN_INPUT_ONLY=ON`을 colcon 환경과 CMake에 지정합니다.
 동일한 보행 메시지와 LiDAR 입력 설정·필터·모델만 설치하고 TAMOLS와 CuPy는 빌드하지 않습니다.
 입력 어댑터는 PC4에 있습니다. PC5의 launch는 `nodes:=mapping`으로 실행합니다.
@@ -39,46 +38,28 @@ colcon --log-base log/b2_sim build --build-base build/b2_sim --install-base inst
   --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DPython3_EXECUTABLE=/usr/bin/python3
 ```
 
-## 2. 실기 맵 실행
-
-로봇의 `/rslidar_points`, `/dog_odom`, `/robot_data`가 발행되어 있어야 한다.
-`enp3s0`는 로봇에 연결한 유선 인터페이스 이름으로 바꾼다(CycloneDDS 필요).
+## 2. PC5 실기 지도와 TAMOLS
 
 ```bash
-cd ~/kiro_quad_ws/src/b2_terrain_planning
-MODE=real INTERFACE=enp3s0 RVIZ=1 ./b2_terrain_planner/scripts/run_elevation.sh
+cd ~/kiro_quad_ws
+./scripts/b2/b2_planning.sh
 ```
 
-제어기와 함께 쓰는 통합 실행(`b2_run.sh --control --elevation` + `b2_run.sh --planning --gui --no-tamols`)은
-PC4의 `lidar_adapter.py` 안에서 지도 입력을 처리한다. 노트북이 `nodes:=mapping`(지도 노드·RViz)을
-실행하고, 로봇은 지도 범위로 자르고 솎은 `/elevation/points`와 `/elevation/tf`를 보낸다. 기본값 `all`은 위 명령처럼 한 PC에서 모두 실행한다.
+PC4의 `b2_control.sh`가 보낸 `/elevation/points`와 `/elevation/tf`로 지도를 만듭니다.
+TAMOLS는 지도와 `/robot/locomotion_state`를 받아 `/terrain_planner/plan`을 발행합니다.
+rosbag 기록은 기본으로 꺼져 있습니다. 관제에서 지도를 보려면 `./scripts/b2/b2_run.sh --gui --rviz`를 실행합니다.
 
-## 3. 시뮬 맵 실행
-
-시뮬레이터에서 `/lidar/points`와 `/odom`을 발행한 상태에서 실행한다.
+## 3. 시뮬레이션
 
 ```bash
-cd ~/kiro_quad_ws/src/b2_terrain_planning
-MODE=sim RVIZ=1 ./b2_terrain_planner/scripts/run_elevation.sh
+cd ~/kiro_quad_ws
+./scripts/b2/b2_run.sh --sim --gui --planning --resple --rviz
 ```
 
-위 맵 명령은 입력 어댑터·맵·RViz를 실행한다. 종료는 `Ctrl+C`다.
+## 4. 계획기 입력 시각
 
-## 4. 계획기 실행
-
-맵 입력 odometry를 `/kf/odom`으로 맞추고 WBC의 `/robot/locomotion_state`가 발행된
-상태에서 별도 터미널로 실행한다. 맵과 상태의 좌표 원점·방향이 같아야 한다.
-
-```bash
-source /opt/ros/humble/setup.bash
-source ~/kiro_quad_ws/install/b2_sim/local_setup.bash
-ros2 run b2_terrain_planner terrain_planner_node --ros-args \
-  --params-file ~/kiro_quad_ws/install/b2_sim/b2_terrain_planner/share/b2_terrain_planner/config/terrain_planner_wbc.yaml \
-  -p use_receive_time:=true
-```
-
-위 명령은 실기 입력용이다. 시뮬에서는 `use_receive_time:=false`를 사용한다.
-`b2_run.sh --planning --gui --rviz`는 선택한 실기·시뮬 소스에 맞춰 자동으로 설정한다.
+PC5는 상태와 명령의 유효성을 수신 시각으로 판단합니다(`use_receive_time:=true`).
+시뮬레이션은 원본 시각을 사용합니다(`use_receive_time:=false`). 두 경우 모두 계획에는 원본 상태 시각을 유지합니다.
 
 맵 입력 전환과 WBC 연결은 [계획기 연결 절차](docs/design_notes.md#맵과-ros-계획-실행)를 참고한다.
 
