@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>rbq_terrain_msgs</name>
+  <version>0.0.1</version>
+  <description>RBQ10 제어기와 지형 계획기가 주고받는 보행 상태·보행 계획 메시지.</description>
+  <maintainer email="flswlrhkd1@gmail.com">Jaesoon-Lee</maintainer>
+  <license>GPL-3.0-only</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <build_depend>rosidl_default_generators</build_depend>
+  <depend>std_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <exec_depend>rosidl_default_runtime</exec_depend>
+  <member_of_group>rosidl_interface_packages</member_of_group>
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

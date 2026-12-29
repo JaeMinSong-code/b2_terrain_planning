@@ -2,7 +2,6 @@ build/
 build-*/
 install/
 log/
-.perception/
 __pycache__/
 *.pyc
 .pytest_cache/
@@ -10,5 +9,3 @@ __pycache__/
 .venv/
 .vscode/
 
-# colcon symlink-install의 로컬 빌드 목록
-/symlink_install_manifest.txt
