@@ -1,9 +1,9 @@
 /**
  * @file terrain_planner_node.cpp
  * @brief elevation map + WBC 상태를 구독해 TAMOLS 계획을 LocomotionPlan으로 발행하는 ROS2 노드.
- * @version 0.0.68
+ * @version 0.0.69
+ * @update 2026-12-29: 회전 속도 명령의 기본 변화율을 Blind 보행과 같은 0.5 rad/s²로 조정함.
  * @update 2026-12-01: 유지 계획과 착지 정지를 WBC 보행 시계가 실제로 멈춘 경우로 한정함.
- * @update 2026-12-01: 방금 발행한 계획을 부모로 예측해 채택 소식 전에 다음 계산을 이어 붙임.
  *
  * 모든 계산은 odom 프레임에서 수행한다. 발행 궤적(몸통/네 발)은 WBC 추종 모드가 소비한다.
  * 공통 센서 기반 CoM/발 상태를 초기 조건으로 사용하고 입력 만료를 검사한다.
@@ -188,7 +188,7 @@ class TerrainPlannerNode : public rclcpp::Node {
       throw std::invalid_argument("command_timeout must be positive and finite");
     }
     command_linear_accel_ = declare_parameter<double>("command_ramp.linear_accel", 0.5);
-    command_angular_accel_ = declare_parameter<double>("command_ramp.angular_accel", 1.0);
+    command_angular_accel_ = declare_parameter<double>("command_ramp.angular_accel", 0.5);
     if (!std::isfinite(command_linear_accel_) || command_linear_accel_ <= 0.0 ||
         !std::isfinite(command_angular_accel_) || command_angular_accel_ <= 0.0) {
       throw std::invalid_argument("command_ramp acceleration must be positive and finite");
@@ -1733,7 +1733,7 @@ class TerrainPlannerNode : public rclcpp::Node {
   bool touchdown_stop_ = false;
   std::optional<double> command_ramp_time_;
   double command_linear_accel_ = 0.5;
-  double command_angular_accel_ = 1.0;
+  double command_angular_accel_ = 0.5;
   bool station_keeping_enabled_ = false;
   double station_keeping_gain_ = 0.5;
   double station_keeping_max_velocity_ = 0.06;

@@ -1,9 +1,9 @@
 /**
  * @file planner_retry_test.cpp
  * @brief 지연·실패를 주입해 비동기 재계획과 성공해 보존 및 발행 차단을 검증한다.
- * @version 0.0.31
+ * @version 0.0.32
+ * @update 2026-12-29: 회전 명령 가감속과 반전 기대값에 0.5 rad/s²를 적용함.
  * @update 2026-12-01: 착지 정지가 WBC 보행 시계 정지 중에만 걸리는 계약으로 기대값을 바꿈.
- * @update 2026-11-16: 양방향 시계 차이·수신 만료·중복 입력·원본 계획 ID 보존을 검증함.
  */
 #define B2_TERRAIN_PLANNER_NO_MAIN
 #include "../../src/terrain_planner_node.cpp"
@@ -118,10 +118,10 @@ struct TerrainPlannerRetryTest {
     Check(node.PlanningCommand().isZero(), "initial ramp jumped to request");
     state.body_time += .1;
     node.UpdateCommandRamp(state);
-    Check(node.PlanningCommand().isApprox(Eigen::Vector3d(.03, .04, .1), 1e-10),
+    Check(node.PlanningCommand().isApprox(Eigen::Vector3d(.03, .04, .05), 1e-10),
           "XY vector or yaw ramp rate is incorrect");
     node.UpdateCommandRamp(state);
-    Check(node.PlanningCommand().isApprox(Eigen::Vector3d(.03, .04, .1), 1e-10),
+    Check(node.PlanningCommand().isApprox(Eigen::Vector3d(.03, .04, .05), 1e-10),
           "repeated state advanced ramp");
     node.command_ << -.3, -.4, -1.0;
     state.body_time += .1;
@@ -129,7 +129,7 @@ struct TerrainPlannerRetryTest {
     Check(node.PlanningCommand().isZero(1e-10), "reversal jumped across zero");
     state.body_time += .1;
     node.UpdateCommandRamp(state);
-    Check(node.PlanningCommand().isApprox(Eigen::Vector3d(-.03, -.04, -.1), 1e-10),
+    Check(node.PlanningCommand().isApprox(Eigen::Vector3d(-.03, -.04, -.05), 1e-10),
           "reversal did not continue smoothly");
     state.gait_time = .4;
     state.contact_confirmed.fill(true);
@@ -146,16 +146,16 @@ struct TerrainPlannerRetryTest {
     node.UpdateTouchdownStop(state);
     state.body_time += .5;
     node.UpdateCommandRamp(state);
-    Check(node.PlanningCommand().isApprox(Eigen::Vector3d(-.18, -.24, -.6), 1e-10),
+    Check(node.PlanningCommand().isApprox(Eigen::Vector3d(-.18, -.24, -.3), 1e-10),
           "walking through an unconfirmed landing stopped the user ramp");
     state.contact_confirmed.fill(true);
     node.UpdateTouchdownStop(state);
     node.UpdateCommandRamp(state);
-    Check(node.PlanningCommand().isApprox(Eigen::Vector3d(-.18, -.24, -.6), 1e-10),
+    Check(node.PlanningCommand().isApprox(Eigen::Vector3d(-.18, -.24, -.3), 1e-10),
           "resume did not use the preserved ramp");
     state.body_time += .02;
     node.UpdateCommandRamp(state);
-    Check(node.PlanningCommand().isApprox(Eigen::Vector3d(-.186, -.248, -.62), 1e-10),
+    Check(node.PlanningCommand().isApprox(Eigen::Vector3d(-.186, -.248, -.31), 1e-10),
           "resume restarted the user ramp");
     state.body_time += 2.0;
     node.UpdateCommandRamp(state);
@@ -164,7 +164,7 @@ struct TerrainPlannerRetryTest {
     node.command_stamp_.reset();
     state.body_time += .1;
     node.UpdateCommandRamp(state);
-    Check(node.PlanningCommand().isApprox(Eigen::Vector3d(-.27, -.36, -.9), 1e-10),
+    Check(node.PlanningCommand().isApprox(Eigen::Vector3d(-.27, -.36, -.95), 1e-10),
           "expired command did not ramp toward zero");
     // 반복 대기마다 램프를 초기화하면 최대 속도에 영원히 도달하지 못하는 회귀를 재현한다.
     node.command_topic_.clear();
@@ -192,10 +192,10 @@ struct TerrainPlannerRetryTest {
     node.UpdateTouchdownStop(state);
     state.body_time += .1;
     node.UpdateCommandRamp(state);
-    Check(node.PlanningCommand().isApprox(Eigen::Vector3d(.45, 0, .4), 1e-10),
+    Check(node.PlanningCommand().isApprox(Eigen::Vector3d(.45, 0, .45), 1e-10),
           "paused gait did not ramp linear and yaw commands toward zero");
     node.UpdateCommandRamp(state);
-    Check(node.PlanningCommand().isApprox(Eigen::Vector3d(.45, 0, .4), 1e-10),
+    Check(node.PlanningCommand().isApprox(Eigen::Vector3d(.45, 0, .45), 1e-10),
           "repeated state advanced paused ramp");
     state.body_time += 1.0;
     node.UpdateCommandRamp(state);
@@ -203,7 +203,7 @@ struct TerrainPlannerRetryTest {
     state.gait_paused = false;
     state.body_time += .1;
     node.UpdateCommandRamp(state);
-    Check(node.PlanningCommand().isApprox(Eigen::Vector3d(.05, 0, .1), 1e-10),
+    Check(node.PlanningCommand().isApprox(Eigen::Vector3d(.05, 0, .05), 1e-10),
           "gait resume jumped to the original command");
   }
 
