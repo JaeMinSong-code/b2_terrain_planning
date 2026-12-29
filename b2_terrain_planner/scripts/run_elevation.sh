@@ -8,7 +8,7 @@
 #   START_SIM=0|1       기본 0. sim 모드에서 1이면 b2_deploy mujoco_node도 실행(GT 진단용).
 #   INTERFACE=<NIC>     real 모드 유선 NIC. CycloneDDS 전용 설정을 구성한다.
 #   INPUT_CONFIG=<파일>  입력 ROS 파라미터 YAML 직접 지정(생략 시 모드 기본값).
-#   ROS_DOMAIN_ID, ROS_LOCALHOST_ONLY, RMW_IMPLEMENTATION, CYCLONEDDS_URI: 지정 시 유지한다.
+#   ROS_DOMAIN_ID, ROS_LOCALHOST_ONLY, CYCLONEDDS_URI: 지정 시 유지한다.
 #   ELEVATION_PYTHON, ELEVATION_PREFIX: elevation_env.sh 참고.
 #
 # 예) 시뮬+RViz:        RVIZ=1 ./run_elevation.sh
@@ -53,10 +53,6 @@ if [[ -n "$INTERFACE" ]]; then
     [[ "$INTERFACE" =~ ^[a-zA-Z0-9_.:-]+$ && -f "/sys/class/net/$INTERFACE/ifindex" ]] || {
         echo "[오류] 사용할 수 없는 네트워크 인터페이스: $INTERFACE" >&2; exit 2;
     }
-    if [[ -n "${RMW_IMPLEMENTATION:-}" && "$RMW_IMPLEMENTATION" != rmw_cyclonedds_cpp ]]; then
-        echo '[오류] INTERFACE는 CycloneDDS 전용입니다. RMW_IMPLEMENTATION 설정을 확인하세요.' >&2
-        exit 2
-    fi
     if [[ -n "${CYCLONEDDS_URI:-}" ]]; then
         echo '[오류] INTERFACE와 CYCLONEDDS_URI를 함께 지정할 수 없습니다. 하나만 사용하세요.' >&2
         exit 2
@@ -74,27 +70,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/elevation_env.sh"
 
 export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-30}"
 
-# real 모드 네트워크(RMW/도메인/DDS) 구성은 sim에서는 건너뛴다.
+export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 if [[ "$MODE" == real ]]; then
     if [[ -n "$INTERFACE" ]]; then
-        if ! /usr/bin/python3 -c \
-            'from ament_index_python.packages import get_package_prefix as p; p("rmw_cyclonedds_cpp")' \
-            >/dev/null 2>&1; then
-            echo '[오류] INTERFACE에 필요한 CycloneDDS가 없습니다.' >&2
-            echo '노트북에서 설치하세요: sudo apt install ros-humble-rmw-cyclonedds-cpp' >&2
-            exit 2
-        fi
-        export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
         export CYCLONEDDS_URI="<CycloneDDS xmlns=\"https://cdds.io/config\"><Domain Id=\"any\"><General><Interfaces><NetworkInterface name=\"${INTERFACE}\"/></Interfaces></General></Domain></CycloneDDS>"
-    elif [[ -z "${RMW_IMPLEMENTATION:-}" ]]; then
-        if /usr/bin/python3 -c \
-            'from ament_index_python.packages import get_package_prefix as p; p("rmw_cyclonedds_cpp")' \
-            >/dev/null 2>&1; then
-            export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
-        else
-            export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
-            echo '[정보] CycloneDDS 미설치: FastDDS 사용. 실기 네트워크 수신은 별도 확인하세요.'
-        fi
     fi
     export ROS_LOCALHOST_ONLY="${ROS_LOCALHOST_ONLY:-0}"
     echo "[맵 네트워크] ROS_DOMAIN_ID=$ROS_DOMAIN_ID ROS_LOCALHOST_ONLY=$ROS_LOCALHOST_ONLY"

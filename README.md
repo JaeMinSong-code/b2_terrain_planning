@@ -53,7 +53,7 @@ rosbag 기록은 기본으로 꺼져 있습니다. 관제에서 지도를 보려
 
 ```bash
 cd ~/kiro_quad_ws
-./scripts/b2/b2_run.sh --sim --gui --planning --resple --rviz
+./scripts/b2/b2_sim.sh --rviz
 ```
 
 ## 4. 계획기 입력 시각

@@ -72,7 +72,7 @@ B2 지도 노드는 `subscribers.lidar.topic_name`(실기 `/elevation/points`)�
 
 실기에서는 PC4의 `scripts/b2/b2_control.sh`가 지도 입력을 보내고 PC5의
 `scripts/b2/b2_planning.sh`가 지도와 TAMOLS를 실행한다. 관제는 `scripts/b2/b2_gui.sh --rviz`로 실행한다.
-개발 PC에서는 `scripts/b2/b2_run.sh --sim --gui --planning --resple --rviz`로 함께 실행한다.
+개발 PC에서는 `scripts/b2/b2_sim.sh --rviz`로 함께 실행한다.
 통합 설정에서는 로봇이 제어권을 검증해 발행한 `/robot/locomotion_command`
 (`geometry_msgs/TwistStamped`)를 속도 목표로 사용한다. `base_heading`의 수평 전후/좌우
 속도와 yaw 속도이며, 기본 0.25초 동안 새 명령이 없으면 0으로 처리한다.
@@ -107,10 +107,10 @@ RViz `MarkerArray`만 로컬 발행 시각을 사용한다. `TAMOLS_SOLVE.state_
 지도를 최대 10 Hz로 발행한다(reliable/transient-local, 마지막 1개). 원본 지도 시각과
 좌표를 유지하며 `elevation`의 미관측 셀은 NaN이다. solve 완료 시 계산 지도
 `h`, `h_s1`, `h_s2`와 원본 마스크 `observed`를 함께 발행한다. 새 입력이 없으면 마지막 지도를 유지한다.
-비평지 sim `--planning --rviz`의 기본 표시는 `RawElevationMap`이며,
+시뮬 `--rviz`에서 누적 지도를 보려면 `RawElevationMap`을 켜고,
 `CorrectedElevationMap`을 별도로 켜서 실제 SQP 입력과 비교한다.
 지지 패치는 반폭 0.025 m, 수명 5초이며 원본 지도는 유지한다.
-시뮬레이션에서 `--planning`을 사용하면 원본·보정 지도와 발 상태·odom 전체 메시지를
+시뮬레이션에서 `--record`를 지정하면 원본·보정 지도와 발 상태·odom 전체 메시지를
 `runtime_logs/tamols_*` rosbag으로 기록한다. 원본 지도 보정이나 보행 개선 자체를 뜻하지 않는다.
 아래의 GT/실기 센서 전용 맵 실행은 개별 진단용 경로다.
 
@@ -689,7 +689,7 @@ MuJoCo 지형 폐루프 보행 성공을 의미하지 않는다. 온보드 배�
 
 ```bash
 # 별도 ROS domain에서 실행: 실제 WBC에 연결하지 않는 합성 상태/지도 시험
-ROS_DOMAIN_ID=174 RMW_IMPLEMENTATION=rmw_fastrtps_cpp \
+ROS_DOMAIN_ID=174 RMW_IMPLEMENTATION=rmw_cyclonedds_cpp \
   /usr/bin/python3 src/b2_terrain_planning/b2_terrain_planner/development/tests/locomotion_state_ros_test.py \
   install/b2_sim/b2_terrain_planner/lib/b2_terrain_planner/terrain_planner_node
 ```
@@ -1292,12 +1292,8 @@ colcon build --base-paths src \
   --cmake-args -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE=/usr/bin/python3
 cd src/b2_terrain_planning/b2_terrain_planner
 
-# MuJoCo는 일반 workspace 빌드/설치본을 사용한다.
-# 별도 터미널에서 실행한 뒤 아래 지도만 연결한다.
-../../../scripts/b2/b2_run.sh --sim --xml flat
-
-# 이미 실행 중인 MuJoCo의 센서에 연결 (새 시뮬을 띄우지 않음)
-RVIZ=1 ./scripts/run_elevation.sh
+# MuJoCo와 지도·계획을 함께 실행한다.
+../../../scripts/b2/b2_sim.sh --xml flat --rviz
 
 # 실기 센서만 구독하는 독립 맵
 MODE=real RVIZ=1 ./scripts/run_elevation.sh
@@ -1305,7 +1301,7 @@ MODE=real RVIZ=1 ./scripts/run_elevation.sh
 MODE=real RVIZ=1 INPUT_CONFIG=/absolute/path/b2_sensor_input.yaml ./scripts/run_elevation.sh
 ```
 
-시뮬의 `--xml`, `--headless`는 `b2_run.sh --sim` 옵션이다.
+시뮬의 `--xml`, `--headless`는 `b2_sim.sh` 옵션이다.
 지도 실행기의 `START_SIM=1`은 선택한 workspace install의 `b2_deploy` 실행파일을 찾는다.
 GT 지도 단독 진단에서만 사용하며 WBC 보행은 통합 시뮬레이션 명령을 사용한다.
 
@@ -1322,14 +1318,10 @@ CuPy 실행 Python은 기본 `~/miniforge3/envs/elevation_map/bin/python`이며
 Python으로 실행한다. `PYTHONNOUSERSITE=1`로 사용자 NumPy 2.x가 Humble/conda의
 NumPy 1.x를 덮어쓰지 않게 한다. 맵 실행 전 CUDA 장치·커널·ROS 의존성을 확인한다.
 
-실기는 기본 `ROS_DOMAIN_ID=30`, `ROS_LOCALHOST_ONLY=0`이다. `INTERFACE`를 생략하면
-설치된 CycloneDDS를 우선 사용하고, 없으면 안내를 출력하고 FastDDS를 사용한다.
-이때 지정된 `RMW_IMPLEMENTATION`, `CYCLONEDDS_URI`, `ROS_LOCALHOST_ONLY`는 유지한다.
+실기는 기본 `ROS_DOMAIN_ID=30`, `ROS_LOCALHOST_ONLY=0`이다. 실기와 시뮬 모두 CycloneDDS를 사용한다.
 B2에서 조사에 사용한 CycloneDDS 설정 경로는
 `/home/unitree/slam_config/cyclonedds_go2_B2_ws/cyclonedds.xml`이었다. 이 경로를
 개발 PC에 임의 적용하지 않고, 해당 호스트의 네트워크 인터페이스에 맞춘 설정을 쓴다.
-기존 검증 당시 개발 PC에는 FastDDS만 설치되어 있어 로컬 통합 테스트에서는
-`RMW_IMPLEMENTATION=rmw_fastrtps_cpp`를 명시했다. B2와의 실제 통신은 별도 확인 대상이다.
 
 ### 노트북에서 유선 LAN으로 실기 맵 실행
 
@@ -1639,7 +1631,7 @@ GT는 초기 위치·yaw를 임의로 0으로 재설정하지 않는다. 맵 어
 workspace 루트에서 실행한다.
 
 ```bash
-./scripts/b2/b2_run.sh --sim --gui --planning --resple --xml flat --rviz
+./scripts/b2/b2_sim.sh --xml flat --rviz
 ```
 
 GUI에서 INIT → HOME 완료 후 약 3초간 몸통을 안정시킨 뒤 Vision WBC로 진입한다.
@@ -1745,7 +1737,7 @@ domain 187은 폐루프 진단 전용이다.
 cd ~/kiro_quad_ws
 source /opt/ros/humble/setup.bash
 source install/b2_sim/local_setup.bash
-export ROS_LOCALHOST_ONLY=1 RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+export ROS_LOCALHOST_ONLY=1 RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 export ROS_LOG_DIR=/tmp/b2-flat-ros
 
 ROS_DOMAIN_ID=187 /usr/bin/python3 src/b2_deploy_ws/tools/diagnostics/flat_runtime_probe.py \
