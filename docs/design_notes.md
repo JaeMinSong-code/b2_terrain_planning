@@ -71,7 +71,7 @@ B2 지도 노드는 `subscribers.lidar.topic_name`(실기 `/elevation/points`)�
 실행하여 사용 중인 시뮬레이션과 분리합니다.
 
 실기에서는 PC4의 `scripts/b2/b2_control.sh`가 지도 입력을 보내고 PC5의
-`scripts/b2/b2_planning.sh`가 지도와 TAMOLS를 실행한다. 관제는 `scripts/b2/b2_run.sh --gui --rviz`로 실행한다.
+`scripts/b2/b2_planning.sh`가 지도와 TAMOLS를 실행한다. 관제는 `scripts/b2/b2_gui.sh --rviz`로 실행한다.
 개발 PC에서는 `scripts/b2/b2_run.sh --sim --gui --planning --resple --rviz`로 함께 실행한다.
 통합 설정에서는 로봇이 제어권을 검증해 발행한 `/robot/locomotion_command`
 (`geometry_msgs/TwistStamped`)를 속도 목표로 사용한다. `base_heading`의 수평 전후/좌우

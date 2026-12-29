@@ -47,7 +47,7 @@ cd ~/kiro_quad_ws
 
 PC4의 `b2_control.sh`가 보낸 `/elevation/points`와 `/elevation/tf`로 지도를 만듭니다.
 TAMOLS는 지도와 `/robot/locomotion_state`를 받아 `/terrain_planner/plan`을 발행합니다.
-rosbag 기록은 기본으로 꺼져 있습니다. 관제에서 지도를 보려면 `./scripts/b2/b2_run.sh --gui --rviz`를 실행합니다.
+rosbag 기록은 기본으로 꺼져 있습니다. 관제에서 지도를 보려면 `./scripts/b2/b2_gui.sh --rviz`를 실행합니다.
 
 ## 3. 시뮬레이션
 
