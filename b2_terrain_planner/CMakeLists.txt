@@ -49,9 +49,9 @@ find_package(Threads REQUIRED)
 set(BLA_SIZEOF_INTEGER 4)
 find_package(LAPACK REQUIRED)
 # PC5는 workspace 공통 라이브러리만 사용한다.
-set(B2_DEPLOY_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../b2_deploy_ws" CACHE PATH "B2 sources")
-include("${CMAKE_CURRENT_SOURCE_DIR}/../../../third_party/cmake/B2ThirdParty.cmake")
-b2_use_dynamics()
+set(RBQ_DEPLOY_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../rbq_deploy_ws" CACHE PATH "RBQ deploy sources")
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../../third_party/cmake/RbqThirdParty.cmake")
+rbq_use_dynamics()
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(TINYXML2 REQUIRED IMPORTED_TARGET tinyxml2)
 if(NOT RBDL_URDFREADER_FOUND)
@@ -90,7 +90,7 @@ target_link_libraries(tamols_solve PRIVATE tamols_sqp yaml-cpp)
 target_compile_definitions(tamols_solve PRIVATE
     B2_BUILD_MODEL_PATH="${CMAKE_CURRENT_SOURCE_DIR}/model/unitree_b2/b2.urdf")
 set_target_properties(tamols_solve PROPERTIES INSTALL_RPATH "$ORIGIN/..")
-set_target_properties(tamols_sqp PROPERTIES INSTALL_RPATH "$ORIGIN;${B2_NATIVE_PREFIX}/lib")
+set_target_properties(tamols_sqp PROPERTIES INSTALL_RPATH "$ORIGIN;${RBQ_NATIVE_PREFIX}/lib")
 install(TARGETS tamols_sqp tamols_kernels
     EXPORT export_${PROJECT_NAME}
     LIBRARY DESTINATION lib
@@ -102,7 +102,7 @@ install(DIRECTORY "${B2_GENERATED_CONFIG_DIR}/" DESTINATION share/${PROJECT_NAME
 install(DIRECTORY scripts/ DESTINATION share/${PROJECT_NAME}/scripts USE_SOURCE_PERMISSIONS
     PATTERN "__pycache__" EXCLUDE)
 # 통합 개발 PC에서만 시뮬레이션용 입력 어댑터를 함께 제공한다.
-set(B2_INPUT_ADAPTER "${B2_DEPLOY_ROOT}/scripts/_internal/elevation_input_adapter.py")
+set(B2_INPUT_ADAPTER "${RBQ_DEPLOY_ROOT}/scripts/_internal/elevation_input_adapter.py")
 if(EXISTS "${B2_INPUT_ADAPTER}")
     install(PROGRAMS "${B2_INPUT_ADAPTER}" DESTINATION lib/${PROJECT_NAME})
 endif()
