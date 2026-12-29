@@ -1,9 +1,9 @@
 /**
  * @file terrain_planner_node.cpp
  * @brief elevation map + WBC 상태를 구독해 TAMOLS 계획을 LocomotionPlan으로 발행하는 ROS2 노드.
- * @version 0.0.69
+ * @version 0.0.70
+ * @update 2026-12-29: model_path로 외장 PC 장착 B2의 동역학 모델을 선택함.
  * @update 2026-12-29: 회전 속도 명령의 기본 변화율을 Blind 보행과 같은 0.5 rad/s²로 조정함.
- * @update 2026-12-01: 유지 계획과 착지 정지를 WBC 보행 시계가 실제로 멈춘 경우로 한정함.
  *
  * 모든 계산은 odom 프레임에서 수행한다. 발행 궤적(몸통/네 발)은 WBC 추종 모드가 소비한다.
  * 공통 센서 기반 CoM/발 상태를 초기 조건으로 사용하고 입력 만료를 검사한다.
@@ -702,7 +702,9 @@ class TerrainPlannerNode : public rclcpp::Node {
   }
 
   void InitRobot() {
-    auto model = std::make_shared<RobotModel>(DefaultModelPath(B2_BUILD_MODEL_PATH));
+    const auto model_path = declare_parameter<std::string>(
+        "model_path", DefaultModelPath(B2_BUILD_MODEL_PATH));
+    auto model = std::make_shared<RobotModel>(model_path);
     ModelState state;
     for (int leg = 0; leg < 4; ++leg) {
       state.joints.segment<3>(3 * leg) << 0, 44.30 * M_PI / 180, -85.94 * M_PI / 180;

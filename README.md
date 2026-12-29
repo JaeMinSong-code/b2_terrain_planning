@@ -45,6 +45,10 @@ cd ~/kiro_quad_ws
 ./scripts/b2/b2_planning.sh
 ```
 
+JWRC-AI1 장착 시 PC4 제어와 PC5 계획 양쪽에 `--external-pc`를 붙입니다.
+계획기는 `model_path`로 받은 `externalPC_B2.urdf`에서 질량중심과 관성을 계산합니다.
+기본 모델은 기존 `b2.urdf`입니다.
+
 PC4의 `b2_control.sh`가 보낸 LiDAR 점군(`/elevation/points`)과 필터링한 전후방 깊이 점군
 (`/elevation/front_depth/points`, `/elevation/rear_depth/points`)을 센서별 `/elevation/tf`로 지도에 융합합니다.
 시뮬에서도 같은 입력을 사용합니다. 깊이 점군이 없을 때도 LiDAR로 지도를 갱신합니다.
