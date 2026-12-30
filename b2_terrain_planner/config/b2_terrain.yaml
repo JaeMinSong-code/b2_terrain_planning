@@ -123,8 +123,6 @@ planner:
     command: [0.0, 0.0, 0.0]
     command_topic: /robot/locomotion_command
     command_timeout: 0.25
-    # XY 속도 명령 벡터의 가속·감속 상한 [m/s²].
-    command_ramp.linear_accel: 0.4
     plan_rate_hz: 10.0
     # 전체 Solve(가상 바닥·본시도·대체 후보 포함) 벽시계 예산. 초과 시 이번 계산을
     # 끊고 직전 발행 성공해를 유지하며 다음 최신 상태에서 재시작한다(RTI 방식).
