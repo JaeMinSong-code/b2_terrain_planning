@@ -148,8 +148,6 @@ planner:
     # 등감속 유지 계획을 공급한다(발 고정·확인 지지 유지·horizon 끝 속도 0).
     brake_fallback.enabled: true
     brake_fallback.stall_sec: 0.25
-    # 착지 확인 후 보행 재개 유예. WBC의 계획 채택 기한으로 사용하지 않는다.
-    touchdown_resume_delay: 0.08
     # TAMOLS IV/V: 처리 지도와 후보 보정. 원본 지도·관측 마스크는 보존한다.
     terrain.pipeline_enabled: true
     terrain.median_iterations: 1

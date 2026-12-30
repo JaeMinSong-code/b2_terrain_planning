@@ -1,9 +1,9 @@
 /**
  * @file terrain_planner_node.cpp
  * @brief elevation map + WBC 상태를 구독해 TAMOLS 계획을 LocomotionPlan으로 발행하는 ROS2 노드.
- * @version 0.0.71
+ * @version 0.0.72
+ * @update 2026-12-30: 착지 확인 후 재개 계획에서 추가 지지 구간을 제거함.
  * @update 2026-12-30: Vision 보행의 발별 지지 비율을 계획기 설정에서 읽음.
- * @update 2026-12-29: model_path로 외장 PC 장착 B2의 동역학 모델을 선택함.
  *
  * 모든 계산은 odom 프레임에서 수행한다. 발행 궤적(몸통/네 발)은 WBC 추종 모드가 소비한다.
  * 공통 센서 기반 CoM/발 상태를 초기 조건으로 사용하고 입력 만료를 검사한다.
@@ -122,12 +122,6 @@ class TerrainPlannerNode : public rclcpp::Node {
     // 상태 수신·계산 완료가 재계획을 시작한다. 이 주기는 입력 대기 재확인용이다.
     plan_rate_hz_ = declare_parameter<double>("plan_rate_hz", 10.0);
     sample_dt_ = declare_parameter<double>("sample_dt", 0.02);
-    // 착지 확인 후 보행 재개 유예. WBC의 계획 채택 기한으로 사용하지 않는다.
-    // 0 이하이면 기존 기본 재개 유예(0.1 + 2*sample_dt)를 쓴다.
-    touchdown_resume_delay_ = declare_parameter<double>("touchdown_resume_delay", -1.0);
-    if (std::isnan(touchdown_resume_delay_)) {
-      throw std::invalid_argument("touchdown_resume_delay must not be NaN");
-    }
     swing_height_ = declare_parameter<double>("swing_height", 0.10);
     step_swing_.enabled = declare_parameter<bool>("step_swing.enabled", true);
     step_swing_.proximity = declare_parameter<double>("step_swing.proximity", 0.05);
@@ -1235,40 +1229,19 @@ class TerrainPlannerNode : public rclcpp::Node {
     const std::array<SwingReference, 4>* committed_swings = &swing_references_;
     if (state.gait_clock_valid && state.active_plan_stamp_ns >= state.gait_epoch_ns &&
         !published_plans_.empty()) {
-      const auto* active = ActivePlan();
-      if (!active) {
+      if (!ActivePlan()) {
         PublishPipelineStatus("deferred", "active_plan_not_in_history");
         return;
       }
-      // 채택 소식을 기다리지 않고 방금 발행한 계획에 이어 붙인다. 재개 시각과 진행 중인
-      // 스윙 목표도 그 계획에서 읽어야 채택 후 실행과 일치한다.
+      // 방금 발행한 계획에 이어 붙일 때는 진행 중인 스윙 목표도 그 계획에서 읽는다.
       if (const auto* pending_plan = PendingPublishedPlan(state)) {
-        active = pending_plan;
         parent_stamp_ns = pending_plan->stamp_ns;
         committed_swings = &pending_plan->swings;
       }
-      // 몸통 궤적은 측정 상태에서 다시 시작한다(폐루프). 이전 계획에 하드 고정하던
-      // reference_prefix는 추적 오차를 영원히 누적시켜 제거했다. prefix_duration은
-      // 착지 재개 시각을 계산한다. WBC의 계획 채택 마감으로 사용하지 않는다.
-      input.prefix_duration = 0.1 + 2 * sample_dt_;
-      if (touchdown_resume_delay_ > 0) input.prefix_duration = touchdown_resume_delay_;
-      // legacy는 정지한 기준점에 연결한다. 별도 몸통 시각은 계산 중에도 진행한다.
-      if (state.gait_paused && !state.body_clock_valid) input.prefix_duration = 0;
-      if (state.body_clock_valid && state.gait_paused &&
-          input.gait_hold_duration == 0) {
-        input.gait_hold_duration = input.prefix_duration;
+      // 재개 시 네 발 지지 정보는 지형 초기화에 쓰되, 접촉 일정에 대기 시간을 더하지 않는다.
+      if (state.body_clock_valid && state.gait_paused && input.gait_hold_duration == 0) {
         input.hold_contacts = state.contact_confirmed;
-        const auto& context = active->body.seed_context;
-        // 이미 채택한 재개 계획의 시각을 유지한다. 매 재계획마다 prefix만큼
-        // 재개를 연기하면 발이 영원히 멈추므로 몸통 인계 시각과 구분한다.
-        if (context.body_time && context.gait_hold_duration > 0 &&
-            context.gait_hold_duration < robot_.period &&
-            context.hold_contacts == input.hold_contacts) {
-          input.gait_hold_duration = std::max(0.0,
-              BodyTime(context) + context.gait_hold_duration - BodyTime(input));
-        }
       }
-      // prefix 고정이 없으므로 이전 계획 horizon이 짧아도 재계획을 막지 않는다.
     }
     input.contact_estimated = state.contact_estimated;
     input.position << state.com_position.x, state.com_position.y, state.com_position.z,
@@ -1782,7 +1755,6 @@ class TerrainPlannerNode : public rclcpp::Node {
   double swing_terrain_clearance_ = 0.03;
   double foot_radius_ = kDefaultFootRadius;
   double plan_rate_hz_ = 10.0, sample_dt_ = 0.02, swing_height_ = 0.10;
-  double touchdown_resume_delay_ = -1.0;
   bool require_map_ = true;
   bool support_patch_enabled_ = false;
   double support_patch_half_width_ = 0.025;

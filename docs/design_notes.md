@@ -525,7 +525,7 @@ RViz의 Fixed Frame과 연결되는 TF도 같은 좌표 계약에 맞춰야 한�
 | `frame` | `odom` — 입력 맵은 기본 `elevation_odom`이므로 실행 시 확인 |
 | `command` | `[0.1, 0.0, 0.0]` |
 | `plan_rate_hz`, `time_limit` | 대기 입력 재확인 10 Hz, ROS 기본 0(제한 없음) — 실행 YAML은 0.1 s 예산 |
-| `touchdown_resume_delay` | 실행 YAML 0.08 s — 착지 확인 후 보행 재개 유예 |
+| `gait_duty` | 실행 YAML 0.55, 발별 지지 비율 |
 | `sample_dt`, `swing_height` | 0.02 s, 0.10 m |
 | `require_map`, `publish_markers` | true, true |
 | `plan_topic`, `marker_topic` | `/terrain_planner/plan`, `/terrain_planner/markers` |
@@ -1051,7 +1051,7 @@ Solve는 입력·설정·직전 성공해의 복사본으로 별도 작업에서
 `warm_start.drop_after_failures`(실행 YAML 2, 0=끔)회 연속 실패하면 다음 계산은 성공해를
 보존한 채 초기값 없이 시작하고, 성공하면 다시 성공해를 초기값으로 쓴다.
 `parent_prediction.timeout`(실행 YAML 0.05초, 0=끔) 안에서는 방금 발행한 계획을 다음 계산의
-부모로 예측하고 재개 시각·진행 중인 스윙 목표도 그 계획에서 읽는다. 계산 종료 시 WBC 실행
+부모로 예측하고 진행 중인 스윙 목표도 그 계획에서 읽는다. 계산 종료 시 WBC 실행
 계획이 예측과 다르면 `predicted_parent_not_adopted`로 버린다. 확인된 실행 계획에 직접 이어
 붙인 최신 발행만 예측하며 감속 유지 계획은 예측하지 않는다.
 예정상 지지인데 착지가 미확인인 발이 있어도 WBC 보행시각이 돌고 있으면(`gait_paused=false`)
@@ -1064,9 +1064,9 @@ Solve는 입력·설정·직전 성공해의 복사본으로 별도 작업에서
 적용하지 않고 각 단계의 기존 종료 조건을 사용한다. 예산 종료의 의미는 아래
 [계산 예산 복원과 예산 종료 의미](#계산-예산-복원과-예산-종료-의미)를 따른다.
 WBC의 80ms 채택 기한은 제거했다. 실제 궤적 horizon 만료·부모·epoch 판정은 유지한다.
-`touchdown_resume_delay`는 착지 후 보행 재개 유예만 설정하며 WBC 채택 기한이 아니다.
-실행 YAML의 값은 0.08초이며, 생략·0 이하이면 기존 기본값 0.1 + 2*sample_dt를 사용한다.
-기존 `handover_grace` 설정은 이 이름으로 교체했다. 메시지 handover 시각 필드는 유지한다.
+착지가 확인되면 추가 지지 구간 없이 현재 보행 위상에서 재계획한다.
+네 발의 지지 확인 정보는 지형 초기화에 유지한다. WBC가 착지 이후 상태를 반영한
+계획을 채택해야 다음 스윙을 시작할 수 있다. 메시지 handover 시각 필드는 유지한다.
 계산 완료 후 시작 상태·지도의 나이를 다시 검사하지 않으며 reference-prefix 인계 마감도
 적용하지 않는다. 최신 수신 상태·지도의 freshness는 계속 확인한다. epoch·실행 부모 계획·
 접촉 위상 판정은 유지한다. `planner_retry_test`는 0.7초 된 시작 상태·지도와 경과한
@@ -1160,7 +1160,6 @@ solver는 램프 목표의 복사본으로 끝까지 계산하고, 계산 중 �
 만료는 그대로 적용한다. header stamp는 계산 입력 상태의 시각이다.
 
 아래 연결점 설명은 이전 prefix 고정 구현의 기록이다. 현재는 측정 상태에서 다시 계산한다.
-착지 재개 유예는 `touchdown_resume_delay`로 설정하며 WBC 채택 기한은 없다.
 그 이전에는 부모 몸통 다항식을 정확히 절단해 사용한다. 이후 궤적은 연결점의 위치·속도
 등식 제약과 가속도 차이 비용을 포함해 최적화한다. 가속도 연속성을 보장하는 계약은 아니다.
 연결점을 위상 내부에 추가하더라도 접촉 일정과 현재 스윙 종료 시각은 바꾸지 않는다.
@@ -1168,12 +1167,9 @@ WBC가 사용하는 다항식은 `body_breaks/body_coefficients`로 전달되어
 같은 원함수에서 계산한다. 발 가속도 feedforward는 추가하지 않는다.
 
 `LocomotionState/Plan`의 `body_clock_valid/body_time`은 발 위상과 별도인 몸통 시각이다.
-착지 대기에도 진행하며 몸통 연결점은 현재 실행 곡선의 미래 p/v로 정한다.
-`gait_hold_duration`만큼 현재 지지를 유지한 뒤 발 위상을 재개하는 접촉 일정을 계산하고,
-전체 horizon은 0.8초로 유지한다. 미확인 착지가 있으면 전체 horizon 동안 현재 지지를 유지한다.
-확인 뒤에는 `gait_resume_body_time`에 재개한다. 채택한 재개 계획을 다시 갱신할 때
-이 시각을 뒤로 밀지 않으며, 발 배열의 유효 구간은 `gait_duration`으로 제한한다.
-기존 곡선을 horizon 밖으로 계속 연장하지 않는다. 두 패키지를 함께 재빌드하고 재시작해야 한다.
+착지 대기에도 몸통 시각은 진행한다. 이륙 경계에서 보행이 멈추고 예정 지지가 미확인이면
+0.8초 계획 전체에 확인된 지지를 유지한다. 확인 후 재개 계획은 `gait_hold_duration=0`,
+`gait_resume_body_time=body_time`으로 발행한다. 발 배열의 유효 구간은 `gait_duration`으로 제한한다.
 
 몸통 앞부분의 계수는 기존 실행 곡선으로 고정하고, 새 SQP의 동역학 제약은 연결 이후
 구간에 적용한다. 실행하지 않을 보조 곡선을 별도로 계산하지 않는다. 측정한 CoM·자세는

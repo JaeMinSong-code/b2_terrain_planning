@@ -1,9 +1,9 @@
 /**
  * @file planner_retry_test.cpp
  * @brief 지연·실패를 주입해 비동기 재계획과 성공해 보존 및 발행 차단을 검증한다.
- * @version 0.0.32
+ * @version 0.0.33
+ * @update 2026-12-30: 착지 확인 전 지지 유지와 확인 후 추가 대기 없는 재개를 검증함.
  * @update 2026-12-29: 회전 명령 가감속과 반전 기대값에 0.5 rad/s²를 적용함.
- * @update 2026-12-01: 착지 정지가 WBC 보행 시계 정지 중에만 걸리는 계약으로 기대값을 바꿈.
  */
 #define B2_TERRAIN_PLANNER_NO_MAIN
 #include "../../src/terrain_planner_node.cpp"
@@ -840,7 +840,7 @@ struct TerrainPlannerRetryTest {
     Finish(node, reversed);
     Check(!node.state_ && !node.previous_ && !node.solve_future_.valid() &&
           node.last_published_stamp_ns_ == before_reset, "clock reset accepted stale result");
-    // 별도 몸통 clock은 미착지 중에도 현재 두 지지로 계획하고, 재개 시각을 고정한다.
+    // 착지 전에는 확인된 지지를 유지하고, 착지 후에는 추가 대기 없이 재개한다.
     state.body_clock_valid = true;
     state.body_time = .4;
     state.gait_epoch_ns = 3;
@@ -881,19 +881,19 @@ struct TerrainPlannerRetryTest {
           "three-stance hold changed supports or blocked publication");
     state.active_plan_stamp_ns = node.last_published_stamp_ns_;
     auto release = Install(node);
-    // 착지 후 추정 접촉이 모두 OFF여도 유한한 재개 prefix만 사용한다.
+    // 착지 확인 후 추정 접촉이 모두 OFF여도 다시 대기하지 않는다.
     state.contact_confirmed.fill(true);
     state.contact_estimated.fill(false);
     state.body_time = .44;
     update(.4);
     Started(release);
-    const double resume_time = release->body_time + release->hold_duration;
     const auto before_release = node.last_published_stamp_ns_;
     state.contact_estimated.fill(true);
     update(.4);
     auto release_refresh = Install(node);
     Finish(node, release);
-    Check(release->hold_duration > 0 && release->hold_duration < .8, "resume prefix missing");
+    Check(release->hold_duration == 0 && release->hold_contacts == state.contact_confirmed,
+          "confirmed touchdown delayed gait resume or lost support information");
     Check(node.last_published_stamp_ns_ > before_release,
           "estimated contact change rejected stance resume plan");
     Started(release_refresh);
@@ -907,8 +907,7 @@ struct TerrainPlannerRetryTest {
     Started(refresh);
     const auto before_refresh = node.last_published_stamp_ns_;
     Finish(node, refresh);
-    Check(std::abs(refresh->body_time + refresh->hold_duration - resume_time) < 1e-12,
-          "rolling replanning postponed gait resume forever");
+    Check(refresh->hold_duration == 0, "replanning added a delay after touchdown");
     Check(node.last_published_stamp_ns_ > before_refresh,
           "estimated contact OFF blocked stance resume refresh");
     CheckSnapshotCompletion();
