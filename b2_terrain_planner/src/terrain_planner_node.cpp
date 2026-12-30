@@ -1,9 +1,9 @@
 /**
  * @file terrain_planner_node.cpp
  * @brief elevation map + WBC 상태를 구독해 TAMOLS 계획을 LocomotionPlan으로 발행하는 ROS2 노드.
- * @version 0.0.74
+ * @version 0.0.75
+ * @update 2026-12-30: 실기 지도는 원본 시각을 보존하고 PC5 수신 후 경과 시간으로 만료를 판정함.
  * @update 2026-12-30: Vision WBC의 전후·좌우·회전 입력 명령을 축별로 ±0.5로 제한함.
- * @update 2026-12-30: Vision 트로트의 발별 지지 비율을 기존 모델 기본값으로 복원함.
  *
  * 모든 계산은 odom 프레임에서 수행한다. 발행 궤적(몸통/네 발)은 WBC 추종 모드가 소비한다.
  * 공통 센서 기반 CoM/발 상태를 초기 조건으로 사용하고 입력 만료를 검사한다.
@@ -825,7 +825,9 @@ class TerrainPlannerNode : public rclcpp::Node {
   }
 
   void OnMap(const grid_map_msgs::msg::GridMap& msg) {
-    if (msg.header.frame_id != frame_ || !Fresh(msg.header.stamp, map_max_age_)) return;
+    const auto received = std::chrono::steady_clock::now();
+    if (msg.header.frame_id != frame_ ||
+        !FreshInput(msg.header.stamp, received, map_max_age_)) return;
     const int ev = LayerIndex(msg, elevation_layer_);
     if (ev < 0 || static_cast<size_t>(ev) >= msg.data.size()) {
       RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000,
@@ -877,12 +879,14 @@ class TerrainPlannerNode : public rclcpp::Node {
       }
     }
     terrain_ = std::move(hm);
+    // 지도에는 PC4 점군 시각이 남아 있으므로 PC5 수신 시각을 별도로 보관한다.
+    map_stamp_ = msg.header.stamp;
+    map_receive_time_ = received;
     if (support_patch_enabled_) {
       support_patch_memory_.SyncLayout(*terrain_);
       support_datum_memory_.SyncLayout(*terrain_);
       RememberSupportContacts();
     }
-    map_stamp_ = msg.header.stamp;
   }
 
   // 실제 SQP 입력을 표시한다. 원본 시각을 보존하고 미관측 셀은 NaN으로 유지한다.
@@ -1010,13 +1014,6 @@ class TerrainPlannerNode : public rclcpp::Node {
     }
   }
 
-  // 상태 발행자는 이미 센서 기반 전신 운동학을 수행한다. base/명목 자세로 재근사하지 않는다.
-  bool Fresh(const builtin_interfaces::msg::Time& stamp, double max_age) const {
-    if (stamp.sec < 0 || stamp.nanosec >= 1000000000U) return false;
-    const double age = (now() - rclcpp::Time(stamp)).seconds();
-    return age >= 0.0 && age <= max_age;
-  }
-
   // 수신 후 경과 시간만 로컬 단조 시계로 측정하고 계획 ID/위상의 원본 stamp는 보존한다.
   double InputAge(const builtin_interfaces::msg::Time& stamp,
                   const std::optional<std::chrono::steady_clock::time_point>& received) const {
@@ -1035,6 +1032,10 @@ class TerrainPlannerNode : public rclcpp::Node {
 
   bool StateFresh() const {
     return state_ && FreshInput(state_->header.stamp, state_receive_time_, state_max_age_);
+  }
+
+  bool MapFresh() const {
+    return terrain_ && FreshInput(map_stamp_, map_receive_time_, map_max_age_);
   }
 
   void OnState(const b2_terrain_planner::msg::LocomotionState& msg) {
@@ -1132,6 +1133,7 @@ class TerrainPlannerNode : public rclcpp::Node {
       state_.reset();
       state_receive_time_.reset();
       terrain_.reset();
+      map_receive_time_.reset();
       support_patch_memory_.Reset();
       support_datum_memory_.Reset();
       previous_.reset();
@@ -1171,7 +1173,7 @@ class TerrainPlannerNode : public rclcpp::Node {
       PublishPipelineStatus("deferred", "state_not_fresh");
       return;
     }
-    if (terrain_ && !Fresh(map_stamp_, map_max_age_)) {
+    if (terrain_ && !MapFresh()) {
       PublishPipelineStatus("deferred", "map_not_fresh");
       return;
     }
@@ -1491,7 +1493,7 @@ class TerrainPlannerNode : public rclcpp::Node {
       }
     }
     if (publishable) {
-      publishable = !input.terrain || (terrain_ && Fresh(map_stamp_, map_max_age_));
+      publishable = !input.terrain || MapFresh();
       reason = "map_not_fresh_after_solve";
     }
     // 명령은 계산 입력의 snapshot이다. 새 명령 수신은 성공해 발행을 취소하지 않는다.
@@ -1734,6 +1736,7 @@ class TerrainPlannerNode : public rclcpp::Node {
   std::optional<b2_terrain_planner::msg::LocomotionState> state_;
   std::optional<std::chrono::steady_clock::time_point> state_receive_time_;
   builtin_interfaces::msg::Time map_stamp_;
+  std::optional<std::chrono::steady_clock::time_point> map_receive_time_;
   std::optional<int64_t> epoch_ns_;
   int64_t last_clock_ns_ = 0, last_planned_ns_ = -1;
   std::optional<Result> previous_;

@@ -87,7 +87,8 @@ def main():
         end = time.monotonic() + seconds
         while time.monotonic() < end:
             if send_map:
-                terrain.header.stamp = node.get_clock().now().to_msg()
+                # 실기 지도는 PC4에서 받은 점군의 시각을 유지한다.
+                terrain.header.stamp = source_stamp()
                 map_pub.publish(terrain)
             if state_message is not None:
                 if fresh_state:

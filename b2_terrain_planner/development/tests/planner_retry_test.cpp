@@ -1,9 +1,9 @@
 /**
  * @file planner_retry_test.cpp
  * @brief 지연·실패를 주입해 비동기 재계획과 성공해 보존 및 발행 차단을 검증한다.
- * @version 0.0.34
+ * @version 0.0.35
+ * @update 2026-12-30: 원격 시각의 지도 수신과 계산 중 만료, 시계 초기화를 검증함.
  * @update 2026-12-30: 속도 토픽의 축별 양방향 명령 상한을 검증함.
- * @update 2026-12-30: 착지 확인 전 지지 유지와 확인 후 추가 대기 없는 재개를 검증함.
  */
 #define B2_TERRAIN_PLANNER_NO_MAIN
 #include "../../src/terrain_planner_node.cpp"
@@ -401,8 +401,8 @@ struct TerrainPlannerRetryTest {
       node.pending_solve_->input.prefix_duration = 0;
       if (scenario == 1) node.pending_solve_->input.prefix_duration = .001;
       node.state_->gait_time += .005;
-      Check(!node.Fresh(node.pending_solve_->state.header.stamp, node.state_max_age_) &&
-            !node.Fresh(node.pending_solve_->map_stamp, node.map_max_age_),
+      Check(!node.FreshInput(node.pending_solve_->state.header.stamp, std::nullopt, node.state_max_age_) &&
+            !node.FreshInput(node.pending_solve_->map_stamp, std::nullopt, node.map_max_age_),
             "test snapshot did not exceed the former age limits");
       if (scenario == 2) node.state_->header.stamp = old_stamp;
       if (scenario == 3) node.map_stamp_ = old_stamp;
@@ -558,11 +558,22 @@ struct TerrainPlannerRetryTest {
       rclcpp::NodeOptions options;
       options.parameter_overrides({rclcpp::Parameter("use_receive_time", true),
                                    rclcpp::Parameter("command_topic", "/test/command"),
-                                   rclcpp::Parameter("require_map", false),
+                                   rclcpp::Parameter("require_map", true),
                                    rclcpp::Parameter("solver_diagnostic_directory", "")});
       TerrainPlannerNode node(options);
       node.timer_->cancel();
       const auto source_now = node.now() + rclcpp::Duration::from_seconds(offset);
+      grid_map_msgs::msg::GridMap map;
+      map.header.frame_id = node.frame_;
+      map.header.stamp = source_now;
+      map.info.resolution = .1;
+      map.info.length_x = map.info.length_y = 2.0;
+      map.layers = {"elevation"};
+      map.data.resize(1);
+      map.data[0].data.resize(400);
+      node.OnMap(map);
+      Check(node.MapFresh() && node.map_stamp_ == map.header.stamp,
+            "receive-time map rejected clock offset or rewrote source stamp");
       geometry_msgs::msg::TwistStamped command;
       command.header.frame_id = "base_heading";
       auto limit_stamp = source_now - rclcpp::Duration(0, 2);
@@ -641,10 +652,20 @@ struct TerrainPlannerRetryTest {
       Finish(node, resumed);
       Check(node.last_published_stamp_ns_ == rclcpp::Time(state.header.stamp).nanoseconds(),
             "new state did not restore publication after receive timeout");
+      const auto before_expiry = node.last_published_stamp_ns_;
+      auto stale_map = Install(node);
+      state.header.stamp = source_now + rclcpp::Duration(0, 3);
+      node.OnState(state);
+      Started(stale_map);
+      *node.map_receive_time_ -= std::chrono::seconds(2);
+      Finish(node, stale_map);
+      Check(node.last_published_stamp_ns_ == before_expiry && !node.solve_future_.valid(),
+            "map expired during solve but the plan was published");
       // 로컬 ROS clock 역행 시 기존 reset이 수신 기록도 함께 비운다.
       node.last_clock_ns_ = node.now().nanoseconds() + 1000000000;
       node.OnTimer();
-      Check(!node.state_ && !node.state_receive_time_ && !node.command_receive_time_ &&
+      Check(!node.state_ && !node.state_receive_time_ && !node.map_receive_time_ &&
+            !node.command_receive_time_ &&
             node.EffectiveCommand().isZero(), "clock reset retained stale receive state");
     }
     std::cout << "PASS receive-time +/-18s clocks, original IDs, duplicate/reversed inputs and expiry\n";
