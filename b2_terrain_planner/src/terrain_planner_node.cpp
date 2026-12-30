@@ -1,9 +1,9 @@
 /**
  * @file terrain_planner_node.cpp
  * @brief elevation map + WBC 상태를 구독해 TAMOLS 계획을 LocomotionPlan으로 발행하는 ROS2 노드.
- * @version 0.0.73
+ * @version 0.0.74
+ * @update 2026-12-30: Vision WBC의 전후·좌우·회전 입력 명령을 축별로 ±0.5로 제한함.
  * @update 2026-12-30: Vision 트로트의 발별 지지 비율을 기존 모델 기본값으로 복원함.
- * @update 2026-12-30: 착지 확인 후 재개 계획에서 추가 지지 구간을 제거함.
  *
  * 모든 계산은 odom 프레임에서 수행한다. 발행 궤적(몸통/네 발)은 WBC 추종 모드가 소비한다.
  * 공통 센서 기반 CoM/발 상태를 초기 조건으로 사용하고 입력 만료를 검사한다.
@@ -684,7 +684,12 @@ class TerrainPlannerNode : public rclcpp::Node {
                           rclcpp::Time(*command_stamp_)) return;
     command_stamp_ = message.header.stamp;
     command_receive_time_ = received;
-    command_ << v.linear.x, v.linear.y, v.angular.z;
+    // 조이스틱과 키보드의 공통 목표를 가속도 램프 전에 축별로 제한한다.
+    constexpr double kLinearLimitMps = 0.5;
+    constexpr double kYawLimitRadPerSec = 0.5;
+    command_ << std::clamp(v.linear.x, -kLinearLimitMps, kLinearLimitMps),
+                std::clamp(v.linear.y, -kLinearLimitMps, kLinearLimitMps),
+                std::clamp(v.angular.z, -kYawLimitRadPerSec, kYawLimitRadPerSec);
   }
 
   Eigen::Vector3d EffectiveCommand() const {

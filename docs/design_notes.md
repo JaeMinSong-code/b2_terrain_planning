@@ -79,7 +79,9 @@ B2 지도 노드는 LiDAR(`/elevation/points`)와 두 카메라의 점군
 개발 PC에서는 `scripts/b2/b2_sim.sh --rviz`로 함께 실행한다.
 통합 설정에서는 로봇이 제어권을 검증해 발행한 `/robot/locomotion_command`
 (`geometry_msgs/TwistStamped`)를 속도 목표로 사용한다. `base_heading`의 수평 전후/좌우
-속도와 yaw 속도이며, 기본 0.25초 동안 새 명령이 없으면 0으로 처리한다.
+속도와 yaw 속도다. 계획기는 가속도 램프 전에 조이스틱과 키보드의 전후·좌우 명령을
+각각 ±0.5 m/s, 회전 명령을 ±0.5 rad/s로 제한한다. 기본 0.25초 동안 새 명령이 없으면
+0으로 처리한다.
 `/terrain_planner_node/effective_command`에서 실제 계획 입력에 사용하는 값을 확인할 수 있다.
 단독 실행의 고정 `command` 파라미터는 `command_topic`이 비어 있을 때만 사용한다.
 
@@ -1134,9 +1136,9 @@ epoch/보행 시각 초기화 또는 ROS 시각 역행 시에는 성공해와 �
 
 입력 명령은 최신 요청으로 보관하고, TAMOLS에 넣는 속도 목표는 매 상태 수신 시 램프한다.
 네 발 지지나 반걸음 경계를 기다려 명령을 한 번에 확정하지 않는다.
-`command_ramp.linear_accel`(기본 0.5 m/s²)은 XY 속도 벡터 변화량의 크기를 제한하고,
+`command_ramp.linear_accel`(B2 실행 설정 0.4 m/s², 노드 기본 0.5 m/s²)은 XY 속도 벡터 변화량의 크기를 제한하고,
 `command_ramp.angular_accel`(기본 0.5 rad/s²)은 yaw 속도 변화율을 제한한다.
-예를 들어 전진 +0.5에서 후진 −0.5 m/s로 바꾸면 목표는 약 2초에 걸쳐 반전한다.
+전진 +0.5에서 후진 −0.5 m/s로 바꾸면 B2 실행 설정에서 목표는 약 2.5초에 걸쳐 반전한다.
 이 값은 사용자 목표의 변화율이며 실제 몸통 가속도를 강제하는 최적화 제약이 아니다.
 
 램프는 WBC `body_time`으로 진행하고 legacy 입력은 상태 header 시각을 사용한다.

@@ -1,9 +1,9 @@
 /**
  * @file planner_retry_test.cpp
  * @brief 지연·실패를 주입해 비동기 재계획과 성공해 보존 및 발행 차단을 검증한다.
- * @version 0.0.33
+ * @version 0.0.34
+ * @update 2026-12-30: 속도 토픽의 축별 양방향 명령 상한을 검증함.
  * @update 2026-12-30: 착지 확인 전 지지 유지와 확인 후 추가 대기 없는 재개를 검증함.
- * @update 2026-12-29: 회전 명령 가감속과 반전 기대값에 0.5 rad/s²를 적용함.
  */
 #define B2_TERRAIN_PLANNER_NO_MAIN
 #include "../../src/terrain_planner_node.cpp"
@@ -565,6 +565,18 @@ struct TerrainPlannerRetryTest {
       const auto source_now = node.now() + rclcpp::Duration::from_seconds(offset);
       geometry_msgs::msg::TwistStamped command;
       command.header.frame_id = "base_heading";
+      auto limit_stamp = source_now - rclcpp::Duration(0, 2);
+      for (double sign : {-1.0, 1.0}) {
+        command.header.stamp = limit_stamp;
+        limit_stamp += rclcpp::Duration(0, 1);
+        command.twist.linear.x = sign;
+        command.twist.linear.y = -sign * .6;
+        command.twist.angular.z = sign * .8;
+        node.OnCommand(command);
+        Check(node.EffectiveCommand().isApprox(sign * Eigen::Vector3d(.5, -.5, .5)),
+              "velocity command was not limited independently per axis");
+      }
+      command.twist = geometry_msgs::msg::Twist{};
       command.header.stamp = source_now;
       command.twist.linear.x = .2;
       node.OnCommand(command);
