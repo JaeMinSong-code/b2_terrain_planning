@@ -180,8 +180,6 @@ planner:
     station_keeping.gain: 0.5
     station_keeping.max_velocity: 0.06
     sample_dt: 0.02
-    # 0.8초 트로트에서 발별 지지 440 ms, 스윙 360 ms, 네 발 지지 40 ms씩 두 번.
-    gait_duty: 0.55
     swing_height: 0.1
     # 이륙 전 단차 근처에서만 둥근 스플라인으로 교체한다. OFF면 기존 스윙.
     step_swing.enabled: true
