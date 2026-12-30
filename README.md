@@ -45,7 +45,7 @@ cd ~/kiro_quad_ws
 ./scripts/b2/b2_planning.sh
 ```
 
-JWRC-AI1 장착 시 PC4 제어와 PC5 계획 양쪽에 `--external-pc`를 붙입니다.
+JWRC-AI1 장착 시 PC4 제어와 PC5 계획 양쪽에 `--jwrc`를 붙입니다.
 계획기는 `model_path`로 받은 `externalPC_B2.urdf`에서 질량중심과 관성을 계산합니다.
 기본 모델은 기존 `b2.urdf`입니다.
 
