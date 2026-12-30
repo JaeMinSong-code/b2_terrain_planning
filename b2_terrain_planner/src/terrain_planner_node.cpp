@@ -1,9 +1,9 @@
 /**
  * @file terrain_planner_node.cpp
  * @brief elevation map + WBC 상태를 구독해 TAMOLS 계획을 LocomotionPlan으로 발행하는 ROS2 노드.
- * @version 0.0.70
+ * @version 0.0.71
+ * @update 2026-12-30: Vision 보행의 발별 지지 비율을 계획기 설정에서 읽음.
  * @update 2026-12-29: model_path로 외장 PC 장착 B2의 동역학 모델을 선택함.
- * @update 2026-12-29: 회전 속도 명령의 기본 변화율을 Blind 보행과 같은 0.5 rad/s²로 조정함.
  *
  * 모든 계산은 odom 프레임에서 수행한다. 발행 궤적(몸통/네 발)은 WBC 추종 모드가 소비한다.
  * 공통 센서 기반 CoM/발 상태를 초기 조건으로 사용하고 입력 만료를 검사한다.
@@ -711,6 +711,7 @@ class TerrainPlannerNode : public rclcpp::Node {
     }
     state.base_position.z() = -model->Evaluate(state).feet.col(2).mean();
     model->PopulatePlanner(state, &robot_, &nominal_input_);
+    robot_.duty = declare_parameter<double>("gait_duty", robot_.duty);
     // CoM 기준 중립 발 배치의 XY 중심을 맞춰 명목 자세의 편심을 물려주지 않는다.
     // 실제 초기 발 위치와 운동학 기준 다리, 발 높이는 모델 값을 유지한다.
     const Eigen::RowVector2d neutral_center =
